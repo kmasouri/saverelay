@@ -20,7 +20,7 @@ import {
   currentPolicy,
   latestDecisions,
   overruledDecisions,
-  resolve,
+  resolveAcceptedVersion,
   type Candidate,
   type Overruled,
   type Resolution,
@@ -577,7 +577,7 @@ export class Engine extends EventEmitter {
       let { events, rejected } = await store.loadEvents(keys)
       await this.learnPeerNames(events)
       rt.warnings = rejected.slice(0, 5)
-      let res = resolve(events)
+      let res = resolveAcceptedVersion(events)
       rt.resolution = res
       rt.pendingUpdate = 'accepted' in res && res.accepted.contentId !== st.liveContentId
       this.noteOverruled(w, st, rt, events)
@@ -619,7 +619,7 @@ export class Engine extends EventEmitter {
         if (now - st.pendingSince < this.stableMs) return
         if (!(await this.capture(w, st, store, scan))) return
         ;({ events, rejected } = await store.loadEvents(keys))
-        res = resolve(events)
+        res = resolveAcceptedVersion(events)
         rt.resolution = res
       }
 
@@ -1174,7 +1174,7 @@ export class Engine extends EventEmitter {
       .filter((e) => e.contentId === contentId)
       .at(-1)
     if (!source) throw new Error('Unknown version')
-    const res = resolve(events)
+    const res = resolveAcceptedVersion(events)
     const parents = res.state === 'conflict' ? res.headIds : 'accepted' in res ? res.accepted.versionIds : []
     await this.emitEvent(store, {
       kind: 'restore',
@@ -1197,7 +1197,7 @@ export class Engine extends EventEmitter {
     this.world(worldId)
     const st = this.states.get(worldId)!
     const { events } = await this.stores.get(worldId)!.loadEvents(this.keyMap())
-    const res = resolve(events)
+    const res = resolveAcceptedVersion(events)
     const acceptedId = 'accepted' in res ? res.accepted.contentId : null
     const groups = buildHistory(events).map((g) => ({
       ...g,
@@ -1329,7 +1329,7 @@ export class Engine extends EventEmitter {
         runtime: { ...this.runtimes.get(w.id), notified: undefined },
         events: events.length,
         rejected,
-        resolution: resolve(events),
+        resolution: resolveAcceptedVersion(events),
       }
     }
     return {

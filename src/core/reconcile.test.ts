@@ -7,7 +7,7 @@ import {
   latestDecisions,
   orderDecisions,
   overruledDecisions,
-  resolve,
+  resolveAcceptedVersion,
 } from './reconcile'
 import type { SyncEvent } from './types'
 
@@ -15,14 +15,14 @@ describe('reconcile', () => {
   it('accepts a descendant automatically and ignores an older ancestor', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const next = capture('b', files({ 'w.a7s': ['b', 2] }), [base.id])
-    const res = resolve([next, base])
+    const res = resolveAcceptedVersion([next, base])
     expect(res.state).toBe('ok')
     expect('accepted' in res && res.accepted.versionIds).toEqual([next.id])
   })
   it('deduplicates identical continuations into one candidate', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const same = files({ 'w.a7s': ['b', 2] })
-    const res = resolve([
+    const res = resolveAcceptedVersion([
       base,
       capture('a', same, [base.id]),
       capture('b', same, [base.id]),
@@ -33,7 +33,7 @@ describe('reconcile', () => {
   })
   it('detects competing continuations and asks by default', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
-    const res = resolve([
+    const res = resolveAcceptedVersion([
       base,
       capture('b', files({ 'w.a7s': ['b', 5] }), [base.id]),
       capture('c', files({ 'w.a7s': ['c', 3] }), [base.id]),
@@ -45,13 +45,13 @@ describe('reconcile', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const b = checked(capture('b', files({ 'w.a7s': ['b', 5] }), [base.id]))
     const c = checked(capture('c', files({ 'w.a7s': ['c', 3] }), [base.id]))
-    const res = resolve([base, c, b, policy('latest-modified')])
+    const res = resolveAcceptedVersion([base, c, b, policy('latest-modified')])
     expect(res.state === 'auto-resolved' && res.accepted.contentId).toBe(b.contentId)
 
     const t1 = checked(capture('b', files({ 'w.a7s': ['d', 7] }), [base.id]))
     const t2 = checked(capture('c', files({ 'w.a7s': ['e', 7] }), [base.id]))
-    const r1 = resolve([base, t1, t2, policy('latest-modified')])
-    const r2 = resolve([policy('latest-modified'), t2, base, t1])
+    const r1 = resolveAcceptedVersion([base, t1, t2, policy('latest-modified')])
+    const r2 = resolveAcceptedVersion([policy('latest-modified'), t2, base, t1])
     expect(r1.state === 'auto-resolved' && r1.accepted.contentId).toBe(
       r2.state === 'auto-resolved' && r2.accepted.contentId,
     )
@@ -61,14 +61,14 @@ describe('reconcile', () => {
     // b's clock ran an hour ahead: its save looks newer but was really made earlier.
     const b = checked(capture('b', files({ 'w.a7s': ['b', 3_600_000 + 5] }), [base.id]), -3_600_000)
     const c = checked(capture('c', files({ 'w.a7s': ['c', 9] }), [base.id]))
-    const res = resolve([base, b, c, policy('latest-modified')])
+    const res = resolveAcceptedVersion([base, b, c, policy('latest-modified')])
     expect(res.state === 'auto-resolved' && res.accepted.contentId).toBe(c.contentId)
   })
   it('latest-modified asks when a save has no checked clock', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const b = capture('b', files({ 'w.a7s': ['b', 9_999] }), [base.id])
     const c = checked(capture('c', files({ 'w.a7s': ['c', 3] }), [base.id]))
-    const res = resolve([base, b, c, policy('latest-modified')])
+    const res = resolveAcceptedVersion([base, b, c, policy('latest-modified')])
     expect(res.state).toBe('conflict')
     expect(res.state === 'conflict' && res.note).toMatch(/clock/)
   })
@@ -100,7 +100,7 @@ describe('reconcile', () => {
       savedClockOffsetMs: -3_600_000,
     }
     const newer = checked(capture('c', files({ 'w.a7s': ['c', 60] }), [base.id]))
-    const res = resolve([base, old, restored, newer, policy('latest-modified')])
+    const res = resolveAcceptedVersion([base, old, restored, newer, policy('latest-modified')])
     expect(res.state === 'auto-resolved' && res.accepted.contentId).toBe(newer.contentId)
   })
   it('a decision stops the rejected branch from reappearing, and the earliest decision wins', () => {
@@ -120,7 +120,7 @@ describe('reconcile', () => {
       basis: 'user',
     }
     const d2: SyncEvent = { ...d1, id: 'd2', at: 1001, selected: b.id, deviceId: 'b' }
-    const res = resolve([base, b, c, d2, d1])
+    const res = resolveAcceptedVersion([base, b, c, d2, d1])
     expect(res.state === 'ok' && res.accepted.contentId).toBe(c.contentId)
     // Continuing from the winner keeps resolving cleanly; the loser stays in history.
     const next = capture('c', files({ 'w.a7s': ['f', 9] }), [c.id])
@@ -157,7 +157,7 @@ describe('reconcile', () => {
       // 'b' claims to be far earlier, but neither had seen the other: the clock doesn't count.
       const fromA = decide('d-aaa', 'a', 5_000, [b.id, c.id], c.id, [])
       const fromB = decide('d-bbb', 'b', 1, [b.id, c.id], b.id, [])
-      const res = resolve([base, b, c, fromB, fromA])
+      const res = resolveAcceptedVersion([base, b, c, fromB, fromA])
       expect(res.state === 'ok' && res.accepted.contentId).toBe(c.contentId)
       expect(overruledDecisions([base, b, c, fromA, fromB]).map((o) => [o.decision.id, o.by.id])).toEqual([
         ['d-bbb', 'd-aaa'],
@@ -169,7 +169,7 @@ describe('reconcile', () => {
       const fromA = decide('d-zzz', 'a', 5_000, [b.id, c.id], c.id, [])
       const d = capture('b', files({ 'w.a7s': ['d', 9] }), [base.id])
       const fromB = decide('d-aaa', 'b', 1, [c.id, d.id], d.id, ['d-zzz'])
-      const res = resolve([base, b, c, d, fromA, fromB])
+      const res = resolveAcceptedVersion([base, b, c, d, fromA, fromB])
       expect(res.state === 'ok' && res.accepted.contentId).toBe(d.contentId)
       expect(overruledDecisions([base, b, c, d, fromA, fromB])).toEqual([])
       // In clock or id order, B's choice would run first and A's would bring b back.
@@ -190,7 +190,7 @@ describe('reconcile', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const b = capture('b', files({ 'w.a7s': ['b', 1] }), [base.id])
     const c = capture('c', files({ 'w.a7s': ['c', 9] }), [base.id])
-    const res = resolve([
+    const res = resolveAcceptedVersion([
       base,
       b,
       c,

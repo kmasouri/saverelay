@@ -210,7 +210,11 @@ function groupCandidates(headEvents: VersionEvent[]): Candidate[] {
   )
 }
 
-export function resolve(events: SyncEvent[]): Resolution {
+/**
+ * Decides which version everyone continues from: the one accepted version, or a
+ * conflict when the group's policy says people must pick.
+ */
+export function resolveAcceptedVersion(events: SyncEvent[]): Resolution {
   const policy = currentPolicy(events)
   const headEvents = heads(events)
   const candidates = groupCandidates(headEvents)

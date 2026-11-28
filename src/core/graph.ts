@@ -4,7 +4,7 @@
 // every peer draws the same graph.
 
 import { snapshotModifiedAt } from './history'
-import { currentPolicy, heads, resolve } from './reconcile'
+import { currentPolicy, heads, resolveAcceptedVersion } from './reconcile'
 import {
   compareEvents,
   fileClockOffset,
@@ -71,7 +71,7 @@ export function buildGraph(events: SyncEvent[]): Graph {
     return seen
   }
 
-  const res = resolve(events)
+  const res = resolveAcceptedVersion(events)
   const acceptedIds = 'accepted' in res ? res.accepted.versionIds.filter((id) => versions.has(id)) : []
   let main: Set<string>
   if (acceptedIds.length) {
