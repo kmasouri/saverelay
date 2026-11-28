@@ -11,7 +11,14 @@
     folderId,
     preset,
     onclose,
-  }: { ui: AppState; act: Act; go: Go; folderId?: string; preset?: { path: string; discovered?: Discovered }; onclose?: () => void } = $props()
+  }: {
+    ui: AppState
+    act: Act
+    go: Go
+    folderId?: string
+    preset?: { path: string; discovered?: Discovered }
+    onclose?: () => void
+  } = $props()
 
   const invitation = $derived(folderId ? ui.invitations.find((i) => i.folderId === folderId) : undefined)
   const joining = $derived(!!folderId)
@@ -79,7 +86,9 @@
       sharedWith: $state.snapshot(sharedWith),
       mode,
     }
-    const w = joining ? await act(() => call<World>('joinWorld', folderId, input), `Joined ${name}`) : await act(() => call<World>('addWorld', input), `Now sharing ${name}`)
+    const w = joining
+      ? await act(() => call<World>('joinWorld', folderId, input), `Joined ${name}`)
+      : await act(() => call<World>('addWorld', input), `Now sharing ${name}`)
     busy = false
     if (w) go({ kind: 'world', id: w.id })
   }
@@ -89,7 +98,9 @@
 
 <header class="stack tight">
   <h1>{joining ? `Join “${invitation?.label ?? 'shared save'}”` : 'Share a save'}</h1>
-  {#if joining && invitation}<p class="muted">From {invitation.offeredBy.join(', ')}. Pick where it goes on this PC.</p>{/if}
+  {#if joining && invitation}<p class="muted">
+      From {invitation.offeredBy.join(', ')}. Pick where it goes on this PC.
+    </p>{/if}
 </header>
 
 {#if joining && !invitation}
@@ -132,11 +143,15 @@
       <div class="row wrap">
         <span class="muted small">Share with</span>
         {#each ui.peers as p (p.deviceId)}
-          <label class="check"><input type="checkbox" bind:group={sharedWith} value={p.deviceId} /> {p.name}</label>
+          <label class="check"
+            ><input type="checkbox" bind:group={sharedWith} value={p.deviceId} /> {p.name}</label
+          >
         {/each}
       </div>
     {:else}
-      <p class="small muted">No friends yet. You can <button class="link" onclick={() => go({ kind: 'friends' })}>add them</button> later.</p>
+      <p class="small muted">
+        No friends yet. You can <button class="link" onclick={() => go({ kind: 'friends' })}>add them</button> later.
+      </p>
     {/if}
 
     {#if joining}<p class="faint small">Saves already in this folder are backed up first.</p>{/if}
@@ -144,13 +159,19 @@
     <button class="ghost adv" onclick={() => (advanced = !advanced)}>{advanced ? '▾' : '▸'} Advanced</button>
     {#if advanced}
       <div class="cols">
-        <label class="field"><span>Game program(s)</span>
-          <div class="row"><input bind:value={processes} placeholder="Game.exe" /><button onclick={pickExe}>…</button></div>
+        <label class="field"
+          ><span>Game program(s)</span>
+          <div class="row">
+            <input bind:value={processes} placeholder="Game.exe" /><button onclick={pickExe}>…</button>
+          </div>
         </label>
-        <label class="field"><span>Include files</span><input bind:value={include} placeholder="**/*" /></label>
+        <label class="field"
+          ><span>Include files</span><input bind:value={include} placeholder="**/*" /></label
+        >
         <label class="field"><span>Exclude files</span><input bind:value={exclude} /></label>
         {#if joining}
-          <label class="field"><span>Existing saves in this folder</span>
+          <label class="field"
+            ><span>Existing saves in this folder</span>
             <select bind:value={mode}>
               <option value="receive">Back up and replace with the shared save</option>
               <option value="contribute">Share them too, as a competing version</option>
@@ -161,16 +182,37 @@
     {/if}
 
     <div class="row">
-      <button class="primary" disabled={!name.trim() || busy} onclick={submit}>{joining ? 'Join' : 'Share'}</button>
-      <button class="ghost" onclick={() => (onclose ? onclose() : (path = ''))}>{onclose ? 'Cancel' : 'Back'}</button>
+      <button class="primary" disabled={!name.trim() || busy} onclick={submit}
+        >{joining ? 'Join' : 'Share'}</button
+      >
+      <button class="ghost" onclick={() => (onclose ? onclose() : (path = ''))}
+        >{onclose ? 'Cancel' : 'Back'}</button
+      >
     </div>
   </section>
 {/if}
 
 <style>
-  .pick { display: flex; gap: 10px; align-items: center; text-align: left; padding: 12px 14px; }
-  .pick:hover:not(:disabled) { border-color: var(--ember); }
-  .pick.other { border-style: dashed; }
-  .adv { align-self: flex-start; padding-left: 0; }
-  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .pick {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    text-align: left;
+    padding: 12px 14px;
+  }
+  .pick:hover:not(:disabled) {
+    border-color: var(--ember);
+  }
+  .pick.other {
+    border-style: dashed;
+  }
+  .adv {
+    align-self: flex-start;
+    padding-left: 0;
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
 </style>

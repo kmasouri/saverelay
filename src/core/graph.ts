@@ -5,7 +5,14 @@
 
 import { snapshotModifiedAt } from './history'
 import { currentPolicy, heads, resolve } from './reconcile'
-import { compareEvents, fileClockOffset, isVersion, realTime, type SyncEvent, type VersionEvent } from './types'
+import {
+  compareEvents,
+  fileClockOffset,
+  isVersion,
+  realTime,
+  type SyncEvent,
+  type VersionEvent,
+} from './types'
 
 export interface GraphNode {
   id: string
@@ -76,7 +83,11 @@ export function buildGraph(events: SyncEvent[]): Graph {
   } else {
     main = new Set()
   }
-  const latestId = acceptedIds.map((id) => versions.get(id)!).sort(compareEvents).at(-1)?.id ?? null
+  const latestId =
+    acceptedIds
+      .map((id) => versions.get(id)!)
+      .sort(compareEvents)
+      .at(-1)?.id ?? null
 
   // One drawn parent per version, preferring the shared line.
   const parentOf = new Map<string, string | null>()
@@ -175,7 +186,11 @@ export function buildGraph(events: SyncEvent[]): Graph {
  * version whose record hasn't arrived yet.
  */
 export function filesToClear(events: SyncEvent[]): Set<string> {
-  const cleared = new Set(buildGraph(events).nodes.filter((n) => n.cleared).map((n) => n.id))
+  const cleared = new Set(
+    buildGraph(events)
+      .nodes.filter((n) => n.cleared)
+      .map((n) => n.id),
+  )
   const keep = new Set<string>()
   const drop = new Set<string>()
   for (const e of events) {

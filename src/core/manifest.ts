@@ -6,7 +6,10 @@ import { SCHEMA } from './types'
  * paths, sizes and hashes. Contributors, timestamps, local paths and ancestry are
  * deliberately excluded so identical saves group across devices.
  */
-export function contentIdOf(worldId: string, files: { path: string; size: number; sha256: string }[]): string {
+export function contentIdOf(
+  worldId: string,
+  files: { path: string; size: number; sha256: string }[],
+): string {
   const entries = files
     .map((f) => [f.path, f.size, f.sha256] as const)
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))

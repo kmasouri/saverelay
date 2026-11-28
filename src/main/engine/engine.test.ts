@@ -161,19 +161,41 @@ beforeEach(async () => {
   clock = 1_700_000_000_000
   notes.length = 0
   for (const k of Object.keys(clockOffsets)) delete clockOffsets[k]
-  devices = { a: await makeDevice('Alice', 'A'), b: await makeDevice('Bob', 'B'), c: await makeDevice('Cara', 'C') }
+  devices = {
+    a: await makeDevice('Alice', 'A'),
+    b: await makeDevice('Bob', 'B'),
+    c: await makeDevice('Cara', 'C'),
+  }
   // Explicit pairwise trust: everyone pastes everyone else's invite.
-  for (const x of Object.values(devices)) for (const y of Object.values(devices)) if (x !== y) await x.engine.addPeer(y.engine.invite())
+  for (const x of Object.values(devices))
+    for (const y of Object.values(devices)) if (x !== y) await x.engine.addPeer(y.engine.invite())
 
   await writeSave(devices.a, 'world.a7s', 'v0', 1_000)
   await writeSave(devices.b, 'world.a7s', 'bob-old-unrelated', 500)
   const peers = devices.a.engine.config.peers.map((p) => p.deviceId)
-  await devices.a.engine.addWorld({ name: 'The Betrayers', gameId: 'anno-1800', localPath: devices.a.saves, processNames: ['Anno1800.exe'], include: ['*.a7s'], exclude: ['accountdata.a7s'], sharedWith: peers })
+  await devices.a.engine.addWorld({
+    name: 'The Betrayers',
+    gameId: 'anno-1800',
+    localPath: devices.a.saves,
+    processNames: ['Anno1800.exe'],
+    include: ['*.a7s'],
+    exclude: ['accountdata.a7s'],
+    sharedWith: peers,
+  })
   await rounds(2)
   for (const d of [devices.b, devices.c]) {
     const inv = d.engine.snapshot().invitations
     expect(inv).toHaveLength(1)
-    await d.engine.joinWorld(inv[0].folderId, { name: inv[0].label, gameId: 'anno-1800', localPath: d.saves, processNames: ['Anno1800.exe'], include: ['*.a7s'], exclude: ['accountdata.a7s'], sharedWith: [], mode: 'receive' })
+    await d.engine.joinWorld(inv[0].folderId, {
+      name: inv[0].label,
+      gameId: 'anno-1800',
+      localPath: d.saves,
+      processNames: ['Anno1800.exe'],
+      include: ['*.a7s'],
+      exclude: ['accountdata.a7s'],
+      sharedWith: [],
+      mode: 'receive',
+    })
   }
   await rounds()
 })
@@ -198,7 +220,9 @@ describe('three friends sharing one world', () => {
     for (const d of Object.values(devices)) {
       for (const n of graph.nodes) {
         const sha = groups.find((g) => g.contentId === n.contentId)!.files[0].sha256
-        const kept = await stat(join(d.dataDir, 'staging', world(d).id, 'objects', sha.slice(0, 2), sha)).then(
+        const kept = await stat(
+          join(d.dataDir, 'staging', world(d).id, 'objects', sha.slice(0, 2), sha),
+        ).then(
           () => true,
           () => false,
         )
@@ -216,7 +240,10 @@ describe('three friends sharing one world', () => {
     for (const d of Object.values(devices)) expect(world(d).status).toBe('up-to-date')
     const backups = await readdir(join(devices.b.dataDir, 'backups', world(devices.b).id))
     expect(backups.length).toBeGreaterThan(0)
-    const backed = await readFile(join(devices.b.dataDir, 'backups', world(devices.b).id, backups[0], 'world.a7s'), 'utf8')
+    const backed = await readFile(
+      join(devices.b.dataDir, 'backups', world(devices.b).id, backups[0], 'world.a7s'),
+      'utf8',
+    )
     expect(backed).toBe('bob-old-unrelated')
   })
 
@@ -380,7 +407,10 @@ describe('three friends sharing one world', () => {
     for (const d of Object.values(devices)) expect(await readSave(d)).toBe('v0')
     const { groups } = await devices.c.engine.history(world(devices.c).id)
     const restored = groups.find((g) => g.contentId === first.contentId)!
-    expect(restored.contributions.map((c) => `${c.deviceName}:${c.reason}`)).toEqual(['Alice:import', 'Bob:restore'])
+    expect(restored.contributions.map((c) => `${c.deviceName}:${c.reason}`)).toEqual([
+      'Alice:import',
+      'Bob:restore',
+    ])
   })
 
   it('ignores events from untrusted devices', async () => {
@@ -399,7 +429,8 @@ describe('friend requests', () => {
     const id = newIdentity()
     return encodeInvite({ v: 1, name, deviceId: id.deviceId, publicKey: id.publicKey, syncthingId })
   }
-  const attempt = (to: Device, deviceId: string, name: string): void => void net.pending.set(stId(to === devices.a ? 'A' : 'B'), [{ deviceId, name, address: '' }])
+  const attempt = (to: Device, deviceId: string, name: string): void =>
+    void net.pending.set(stId(to === devices.a ? 'A' : 'B'), [{ deviceId, name, address: '' }])
 
   it('turns a connection that carries a matching invite into a request, and accepting adds the friend', async () => {
     attempt(devices.a, stId('Z'), stranger('DefectiveWombat'))

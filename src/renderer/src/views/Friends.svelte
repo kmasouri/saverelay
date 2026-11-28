@@ -25,7 +25,11 @@
   }
 
   async function remove(id: string, name: string): Promise<void> {
-    if (confirm(`Unfriend ${name}?\n\nYou stop sharing every save with them, and they can’t send you a new request unless you add them again. Saves they already have stay on their PC.`)) {
+    if (
+      confirm(
+        `Unfriend ${name}?\n\nYou stop sharing every save with them, and they can’t send you a new request unless you add them again. Saves they already have stay on their PC.`,
+      )
+    ) {
       await act(() => call('removePeer', id), `${name} unfriended`)
     }
   }
@@ -33,16 +37,24 @@
 
 <header class="stack tight">
   <h1>Friends</h1>
-  <p class="muted">Paste a friend’s invite code to add them. They get a request to accept. Saves only go to friends, and only the saves you share with them.</p>
+  <p class="muted">
+    Paste a friend’s invite code to add them. They get a request to accept. Saves only go to friends, and only
+    the saves you share with them.
+  </p>
 </header>
 
 <section class="card stack">
   <h2>Your name</h2>
   <div class="row">
     <input class="grow" bind:value={name} maxlength="64" aria-label="Your name" />
-    <button disabled={!name.trim() || name.trim() === ui.device.name} onclick={() => act(() => call('setDeviceName', name), 'Name saved')}>Save</button>
+    <button
+      disabled={!name.trim() || name.trim() === ui.device.name}
+      onclick={() => act(() => call('setDeviceName', name), 'Name saved')}>Save</button
+    >
   </div>
-  <p class="faint small">Your friends see this name. If you change it, they’ll see the new one when you play next.</p>
+  <p class="faint small">
+    Your friends see this name. If you change it, they’ll see the new one when you play next.
+  </p>
 </section>
 
 <section class="two">
@@ -61,7 +73,11 @@
 
   <div class="card stack">
     <h2>Add a friend</h2>
-    <textarea class="mono" rows="4" placeholder="Paste your friend's code (starts with sr1:)" bind:value={code}></textarea>
+    <textarea
+      class="mono"
+      rows="4"
+      placeholder="Paste your friend's code (starts with sr1:)"
+      bind:value={code}></textarea>
     <div class="row">
       <button class="primary" disabled={!code.trim()} onclick={add}>Add friend</button>
     </div>
@@ -75,8 +91,15 @@
       <div class="card alert row spread" transition:slideY>
         <span><strong>{r.name}</strong> wants to be friends</span>
         <div class="row">
-          <button class="primary" onclick={() => act(() => call<string>('acceptFriendRequest', r.syncthingId), `${r.name} is now your friend`)}>Accept</button>
-          <button class="ghost" onclick={() => act(() => call('ignoreFriendRequest', r.syncthingId))}>Ignore</button>
+          <button
+            class="primary"
+            onclick={() =>
+              act(() => call<string>('acceptFriendRequest', r.syncthingId), `${r.name} is now your friend`)}
+            >Accept</button
+          >
+          <button class="ghost" onclick={() => act(() => call('ignoreFriendRequest', r.syncthingId))}
+            >Ignore</button
+          >
         </div>
       </div>
     {/each}
@@ -86,9 +109,15 @@
 {#if ui.pendingDevices.length}
   <section class="card alert stack" transition:slideY>
     <h2>Someone is trying to connect</h2>
-    <p class="muted small">They’re on an older version of SaveRelay, so this can’t be a request yet. If you recognize them, ask for their invite code and paste it above. Otherwise ignore this.</p>
+    <p class="muted small">
+      They’re on an older version of SaveRelay, so this can’t be a request yet. If you recognize them, ask for
+      their invite code and paste it above. Otherwise ignore this.
+    </p>
     {#each ui.pendingDevices as d (d.deviceId)}
-      <div class="small"><strong>{d.name || 'Unnamed device'}</strong> <span class="mono faint">{d.deviceId.slice(0, 15)}… {d.address}</span></div>
+      <div class="small">
+        <strong>{d.name || 'Unnamed device'}</strong>
+        <span class="mono faint">{d.deviceId.slice(0, 15)}… {d.address}</span>
+      </div>
     {/each}
   </section>
 {/if}
@@ -103,7 +132,9 @@
       <div class="row">
         <span class="badge {p.connected ? 'ok' : ''}">{p.connected ? 'online' : 'offline'}</span>
         <strong>{p.name}</strong>
-        {#if !p.connected}<span class="faint small">{p.lastSeenAt ? `last online ${when(p.lastSeenAt)}` : 'not connected yet'}</span>{/if}
+        {#if !p.connected}<span class="faint small"
+            >{p.lastSeenAt ? `last online ${when(p.lastSeenAt)}` : 'not connected yet'}</span
+          >{/if}
       </div>
       <button class="ghost danger" onclick={() => remove(p.deviceId, p.name)}>Unfriend</button>
     </div>
@@ -111,7 +142,17 @@
 </section>
 
 <style>
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  textarea { word-break: break-all; }
-  @media (max-width: 1000px) { .two { grid-template-columns: 1fr; } }
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  textarea {
+    word-break: break-all;
+  }
+  @media (max-width: 1000px) {
+    .two {
+      grid-template-columns: 1fr;
+    }
+  }
 </style>

@@ -3,7 +3,17 @@
 // Usage: node scripts/fetch-syncthing.mjs [platform] [arch]   (defaults to the host)
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, copyFileSync, chmodSync, existsSync, rmSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  readFileSync,
+  readdirSync,
+  copyFileSync,
+  chmodSync,
+  existsSync,
+  rmSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,8 +37,10 @@ const outDir = join(root, 'resources', 'syncthing', `${platform}-${arch}`)
 const versionFile = `${outDir}.version`
 const exe = platform === 'win32' ? 'syncthing.exe' : 'syncthing'
 if (
-  existsSync(versionFile) && readFileSync(versionFile, 'utf8') === VERSION &&
-  existsSync(join(outDir, exe)) && existsSync(join(outDir, 'LICENSE.txt'))
+  existsSync(versionFile) &&
+  readFileSync(versionFile, 'utf8') === VERSION &&
+  existsSync(join(outDir, exe)) &&
+  existsSync(join(outDir, 'LICENSE.txt'))
 ) {
   console.log(`Syncthing already present at ${outDir}`)
   process.exit(0)

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { capture, files, policy, W } from './core.test-fixtures'
 import { buildHistory } from './history'
-import { currentPolicy, heads, latestDecisions, orderDecisions, overruledDecisions, resolve } from './reconcile'
+import {
+  currentPolicy,
+  heads,
+  latestDecisions,
+  orderDecisions,
+  overruledDecisions,
+  resolve,
+} from './reconcile'
 import type { SyncEvent } from './types'
 
 describe('reconcile', () => {
@@ -15,13 +22,22 @@ describe('reconcile', () => {
   it('deduplicates identical continuations into one candidate', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const same = files({ 'w.a7s': ['b', 2] })
-    const res = resolve([base, capture('a', same, [base.id]), capture('b', same, [base.id]), capture('c', same, [base.id])])
+    const res = resolve([
+      base,
+      capture('a', same, [base.id]),
+      capture('b', same, [base.id]),
+      capture('c', same, [base.id]),
+    ])
     expect(res.state).toBe('ok')
     expect('accepted' in res && res.accepted.versionIds).toHaveLength(3)
   })
   it('detects competing continuations and asks by default', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
-    const res = resolve([base, capture('b', files({ 'w.a7s': ['b', 5] }), [base.id]), capture('c', files({ 'w.a7s': ['c', 3] }), [base.id])])
+    const res = resolve([
+      base,
+      capture('b', files({ 'w.a7s': ['b', 5] }), [base.id]),
+      capture('c', files({ 'w.a7s': ['c', 3] }), [base.id]),
+    ])
     expect(res.state).toBe('conflict')
   })
   const checked = <E extends SyncEvent>(e: E, clockOffsetMs = 0): E => ({ ...e, clockOffsetMs })
@@ -36,7 +52,9 @@ describe('reconcile', () => {
     const t2 = checked(capture('c', files({ 'w.a7s': ['e', 7] }), [base.id]))
     const r1 = resolve([base, t1, t2, policy('latest-modified')])
     const r2 = resolve([policy('latest-modified'), t2, base, t1])
-    expect(r1.state === 'auto-resolved' && r1.accepted.contentId).toBe(r2.state === 'auto-resolved' && r2.accepted.contentId)
+    expect(r1.state === 'auto-resolved' && r1.accepted.contentId).toBe(
+      r2.state === 'auto-resolved' && r2.accepted.contentId,
+    )
   })
   it('latest-modified corrects each save by its PC clock offset', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
@@ -66,7 +84,21 @@ describe('reconcile', () => {
   it('a restored save keeps its original clock correction for newest-save-wins', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const old = checked(capture('b', files({ 'w.a7s': ['b', 3_600_000 + 50] }), [base.id]), -3_600_000)
-    const restored: SyncEvent = { schema: 1, id: 'r1', worldId: W, deviceId: 'a', deviceName: 'A', at: 99, clockOffsetMs: 0, kind: 'restore', contentId: old.contentId, files: old.files, parents: [base.id], restoredFrom: old.id, savedClockOffsetMs: -3_600_000 }
+    const restored: SyncEvent = {
+      schema: 1,
+      id: 'r1',
+      worldId: W,
+      deviceId: 'a',
+      deviceName: 'A',
+      at: 99,
+      clockOffsetMs: 0,
+      kind: 'restore',
+      contentId: old.contentId,
+      files: old.files,
+      parents: [base.id],
+      restoredFrom: old.id,
+      savedClockOffsetMs: -3_600_000,
+    }
     const newer = checked(capture('c', files({ 'w.a7s': ['c', 60] }), [base.id]))
     const res = resolve([base, old, restored, newer, policy('latest-modified')])
     expect(res.state === 'auto-resolved' && res.accepted.contentId).toBe(newer.contentId)
@@ -75,7 +107,18 @@ describe('reconcile', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const b = capture('b', files({ 'w.a7s': ['b', 5] }), [base.id])
     const c = capture('c', files({ 'w.a7s': ['c', 3] }), [base.id])
-    const d1: SyncEvent = { schema: 1, id: 'd1', worldId: W, deviceId: 'a', deviceName: 'A', at: 1000, kind: 'decision', candidates: [b.id, c.id], selected: c.id, basis: 'user' }
+    const d1: SyncEvent = {
+      schema: 1,
+      id: 'd1',
+      worldId: W,
+      deviceId: 'a',
+      deviceName: 'A',
+      at: 1000,
+      kind: 'decision',
+      candidates: [b.id, c.id],
+      selected: c.id,
+      basis: 'user',
+    }
     const d2: SyncEvent = { ...d1, id: 'd2', at: 1001, selected: b.id, deviceId: 'b' }
     const res = resolve([base, b, c, d2, d1])
     expect(res.state === 'ok' && res.accepted.contentId).toBe(c.contentId)
@@ -88,8 +131,27 @@ describe('reconcile', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const b = capture('b', files({ 'w.a7s': ['b', 5] }), [base.id])
     const c = capture('c', files({ 'w.a7s': ['c', 3] }), [base.id])
-    const decide = (id: string, device: string, at: number, candidates: string[], selected: string, seen?: string[]): SyncEvent =>
-      ({ schema: 1, id, worldId: W, deviceId: device, deviceName: device.toUpperCase(), at, kind: 'decision', candidates, selected, basis: 'user', seen }) as SyncEvent
+    const decide = (
+      id: string,
+      device: string,
+      at: number,
+      candidates: string[],
+      selected: string,
+      seen?: string[],
+    ): SyncEvent =>
+      ({
+        schema: 1,
+        id,
+        worldId: W,
+        deviceId: device,
+        deviceName: device.toUpperCase(),
+        at,
+        kind: 'decision',
+        candidates,
+        selected,
+        basis: 'user',
+        seen,
+      }) as SyncEvent
 
     it('settles decisions made without seeing each other by id, whatever the clocks say', () => {
       // 'b' claims to be far earlier, but neither had seen the other: the clock doesn't count.
@@ -97,7 +159,9 @@ describe('reconcile', () => {
       const fromB = decide('d-bbb', 'b', 1, [b.id, c.id], b.id, [])
       const res = resolve([base, b, c, fromB, fromA])
       expect(res.state === 'ok' && res.accepted.contentId).toBe(c.contentId)
-      expect(overruledDecisions([base, b, c, fromA, fromB]).map((o) => [o.decision.id, o.by.id])).toEqual([['d-bbb', 'd-aaa']])
+      expect(overruledDecisions([base, b, c, fromA, fromB]).map((o) => [o.decision.id, o.by.id])).toEqual([
+        ['d-bbb', 'd-aaa'],
+      ])
     })
 
     it('a decision made after seeing another comes after it, even with a clock behind', () => {
@@ -126,7 +190,12 @@ describe('reconcile', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const b = capture('b', files({ 'w.a7s': ['b', 1] }), [base.id])
     const c = capture('c', files({ 'w.a7s': ['c', 9] }), [base.id])
-    const res = resolve([base, b, c, policy('preferred-device', { preferredDeviceId: 'b' } as Partial<SyncEvent>)])
+    const res = resolve([
+      base,
+      b,
+      c,
+      policy('preferred-device', { preferredDeviceId: 'b' } as Partial<SyncEvent>),
+    ])
     expect(res.state === 'auto-resolved' && res.accepted.contentId).toBe(b.contentId)
   })
 })

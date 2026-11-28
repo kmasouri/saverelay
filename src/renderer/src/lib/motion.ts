@@ -10,4 +10,5 @@ export const ms = (n: number): number => (reduced ? 0 : n)
 export const fadeIn = (node: Element): ReturnType<typeof fade> => fade(node, { duration: ms(120) })
 export const slideY = (node: Element): ReturnType<typeof slide> => slide(node, { duration: ms(160) })
 export const rise = (node: Element): ReturnType<typeof fly> => fly(node, { y: 12, duration: ms(180) })
-export const move = (node: Element, rects: { from: DOMRect; to: DOMRect }): ReturnType<typeof flip> => flip(node, rects, { duration: ms(160) })
+export const move = (node: Element, rects: { from: DOMRect; to: DOMRect }): ReturnType<typeof flip> =>
+  flip(node, rects, { duration: ms(160) })

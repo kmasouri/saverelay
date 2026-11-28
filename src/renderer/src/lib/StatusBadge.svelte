@@ -17,7 +17,14 @@
 
 {#if status === 'waiting-for-peer' && download}
   <!-- The badge fills up as the save arrives. -->
-  <span class="badge plain progress {download.paused ? 'warn' : 'info'}" style="--pct: {pct}%" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+  <span
+    class="badge plain progress {download.paused ? 'warn' : 'info'}"
+    style="--pct: {pct}%"
+    role="progressbar"
+    aria-valuenow={pct}
+    aria-valuemin={0}
+    aria-valuemax={100}
+  >
     <span class="label">{download.paused ? `Paused at ${pct}%` : `Downloading ${pct}%`}</span>
   </span>
 {:else}
@@ -25,7 +32,21 @@
 {/if}
 
 <style>
-  .progress { position: relative; overflow: hidden; font-weight: 600; }
-  .progress::after { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--pct); background: currentColor; opacity: 0.22; transition: width 0.4s; }
-  .label { position: relative; }
+  .progress {
+    position: relative;
+    overflow: hidden;
+    font-weight: 600;
+  }
+  .progress::after {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--pct);
+    background: currentColor;
+    opacity: 0.22;
+    transition: width 0.4s;
+  }
+  .label {
+    position: relative;
+  }
 </style>

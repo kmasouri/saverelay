@@ -94,6 +94,9 @@ export function fileClockOffset(v: VersionEvent): number | null {
 }
 
 /** Stable total order used everywhere a tie must converge across peers. */
-export function compareEvents(a: { at: number; id: string; clockOffsetMs?: number }, b: { at: number; id: string; clockOffsetMs?: number }): number {
+export function compareEvents(
+  a: { at: number; id: string; clockOffsetMs?: number },
+  b: { at: number; id: string; clockOffsetMs?: number },
+): number {
   return realTime(a) - realTime(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }

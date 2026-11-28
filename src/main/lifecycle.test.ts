@@ -4,7 +4,10 @@ import { createShutdown } from './lifecycle'
 describe('shutdown', () => {
   it('stops everything newest first, then exits once', async () => {
     const calls: string[] = []
-    const s = createShutdown((code) => calls.push(`exit ${code}`), () => undefined)
+    const s = createShutdown(
+      (code) => calls.push(`exit ${code}`),
+      () => undefined,
+    )
     s.add({ name: 'marker', run: () => void calls.push('marker'), timeoutMs: 100 })
     s.add({ name: 'sync', run: async () => void calls.push('sync'), timeoutMs: 100 })
     s.add({ name: 'engine', run: async () => void calls.push('engine'), timeoutMs: 100 })
@@ -17,7 +20,10 @@ describe('shutdown', () => {
   it('keeps going past a step that hangs or fails', async () => {
     const calls: string[] = []
     const logs: string[] = []
-    const s = createShutdown((code) => calls.push(`exit ${code}`), (m) => logs.push(m))
+    const s = createShutdown(
+      (code) => calls.push(`exit ${code}`),
+      (m) => logs.push(m),
+    )
     s.add({ name: 'sync', run: () => void calls.push('sync'), timeoutMs: 100 })
     s.add({ name: 'broken', run: () => Promise.reject(new Error('boom')), timeoutMs: 100 })
     s.add({ name: 'stuck', run: () => new Promise(() => undefined), timeoutMs: 20 })
@@ -29,7 +35,10 @@ describe('shutdown', () => {
 
   it('still exits if the error dialog itself throws', async () => {
     const calls: string[] = []
-    const s = createShutdown((code) => calls.push(`exit ${code}`), () => undefined)
+    const s = createShutdown(
+      (code) => calls.push(`exit ${code}`),
+      () => undefined,
+    )
     await s.run(1, () => {
       throw new Error('no display')
     })

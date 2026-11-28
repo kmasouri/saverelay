@@ -5,7 +5,14 @@
 // depends on them, and any folder can still be shared as a custom game.
 
 /** Folders a save path may start from. Nothing outside these can be pointed at. */
-export const PLACEHOLDERS = ['documents', 'savedgames', 'appdata', 'localappdata', 'localappdatalow', 'home'] as const
+export const PLACEHOLDERS = [
+  'documents',
+  'savedgames',
+  'appdata',
+  'localappdata',
+  'localappdatalow',
+  'home',
+] as const
 export type Placeholder = (typeof PLACEHOLDERS)[number]
 
 export interface GameDefinition {
@@ -32,22 +39,40 @@ export interface GameDefinition {
 export const CUSTOM_GAME_ID = 'custom'
 
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/
-const FIELDS = new Set(['$schema', 'name', 'windows', 'include', 'exclude', 'stripPrefix', 'notes', 'example'])
-const isStr = (v: unknown, max = 200): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= max
-const isStrList = (v: unknown, max = 200): v is string[] => Array.isArray(v) && v.length > 0 && v.every((x) => isStr(x, max))
+const FIELDS = new Set([
+  '$schema',
+  'name',
+  'windows',
+  'include',
+  'exclude',
+  'stripPrefix',
+  'notes',
+  'example',
+])
+const isStr = (v: unknown, max = 200): v is string =>
+  typeof v === 'string' && v.trim().length > 0 && v.length <= max
+const isStrList = (v: unknown, max = 200): v is string[] =>
+  Array.isArray(v) && v.length > 0 && v.every((x) => isStr(x, max))
 
 /** A relative glob that stays inside the folder it's applied to. */
 function safeRelative(glob: string): boolean {
-  return !glob.startsWith('/') && !glob.includes('\\') && !glob.includes(':') && !glob.split('/').some((s) => s === '..' || s === '.' || s === '')
+  return (
+    !glob.startsWith('/') &&
+    !glob.includes('\\') &&
+    !glob.includes(':') &&
+    !glob.split('/').some((s) => s === '..' || s === '.' || s === '')
+  )
 }
 
 /** A save path: a known placeholder, then plain folder names or `*` patterns. */
 export function checkSavePath(path: string): string | null {
   const m = /^\{([a-z]+)\}((?:\/[^/]+)*)$/.exec(path)
   if (!m) return 'must start with a placeholder like {documents} and use / between folders'
-  if (!(PLACEHOLDERS as readonly string[]).includes(m[1])) return `unknown placeholder {${m[1]}}; use one of ${PLACEHOLDERS.map((p) => `{${p}}`).join(', ')}`
+  if (!(PLACEHOLDERS as readonly string[]).includes(m[1]))
+    return `unknown placeholder {${m[1]}}; use one of ${PLACEHOLDERS.map((p) => `{${p}}`).join(', ')}`
   const rest = m[2].slice(1)
-  if (rest && !safeRelative(rest)) return 'folders after the placeholder can’t be empty, "." or "..", or contain \\ or :'
+  if (rest && !safeRelative(rest))
+    return 'folders after the placeholder can’t be empty, "." or "..", or contain \\ or :'
   if (rest.includes('**')) return '** isn’t supported; use one * per folder level'
   return null
 }
@@ -63,26 +88,43 @@ export function checkGameFile(id: string, raw: unknown): string[] {
   const w = g.windows as Record<string, unknown> | undefined
   if (!w || typeof w !== 'object') problems.push('"windows" is required')
   else {
-    for (const key of Object.keys(w)) if (!['saves', 'contains', 'exe'].includes(key)) problems.push(`unknown field "windows.${key}"`)
+    for (const key of Object.keys(w))
+      if (!['saves', 'contains', 'exe'].includes(key)) problems.push(`unknown field "windows.${key}"`)
     if (!isStr(w.saves, 300)) problems.push('"windows.saves" is required')
     else {
       const bad = checkSavePath(w.saves)
       if (bad) problems.push(`"windows.saves" ${bad}`)
     }
-    if (!isStr(w.contains, 100) || w.contains.includes('/') || !safeRelative(w.contains)) problems.push('"windows.contains" must be a file pattern like *.sav')
-    if (!isStrList(w.exe, 100) || !w.exe.every((e) => /^[^\\/:]+\.exe$/i.test(e))) problems.push('"windows.exe" must list program names like Game.exe')
+    if (!isStr(w.contains, 100) || w.contains.includes('/') || !safeRelative(w.contains))
+      problems.push('"windows.contains" must be a file pattern like *.sav')
+    if (!isStrList(w.exe, 100) || !w.exe.every((e) => /^[^\\/:]+\.exe$/i.test(e)))
+      problems.push('"windows.exe" must list program names like Game.exe')
   }
   for (const key of ['include', 'exclude'] as const) {
     const v = g[key]
     if (v === undefined && key === 'exclude') continue
-    if (!Array.isArray(v) || (key === 'include' && v.length === 0) || !v.every((x) => isStr(x, 200) && safeRelative(x))) problems.push(`"${key}" must list file patterns inside the save folder, like *.sav`)
+    if (
+      !Array.isArray(v) ||
+      (key === 'include' && v.length === 0) ||
+      !v.every((x) => isStr(x, 200) && safeRelative(x))
+    )
+      problems.push(`"${key}" must list file patterns inside the save folder, like *.sav`)
   }
   if (g.stripPrefix !== undefined && !isStr(g.stripPrefix, 40)) problems.push('"stripPrefix" must be text')
   if (g.notes !== undefined && !isStr(g.notes, 1000)) problems.push('"notes" must be text')
   const ex = g.example as Record<string, unknown> | undefined
   if (ex !== undefined) {
-    if (!ex || typeof ex !== 'object' || !isStrList(ex.files, 300) || !Array.isArray(ex.finds) || !ex.finds.every((x) => isStr(x))) problems.push('"example" needs "files" and "finds" lists')
-    else for (const f of ex.files as string[]) if (checkSavePath(f)) problems.push(`"example.files": ${f} ${checkSavePath(f)}`)
+    if (
+      !ex ||
+      typeof ex !== 'object' ||
+      !isStrList(ex.files, 300) ||
+      !Array.isArray(ex.finds) ||
+      !ex.finds.every((x) => isStr(x))
+    )
+      problems.push('"example" needs "files" and "finds" lists')
+    else
+      for (const f of ex.files as string[])
+        if (checkSavePath(f)) problems.push(`"example.files": ${f} ${checkSavePath(f)}`)
   }
   return problems
 }
@@ -106,13 +148,19 @@ function toDefinition(id: string, g: Record<string, unknown>): GameDefinition {
 export function loadGames(files: Record<string, unknown>): GameDefinition[] {
   const games: GameDefinition[] = []
   for (const [path, raw] of Object.entries(files)) {
-    const id = path.split('/').pop()!.replace(/\.json$/, '')
+    const id = path
+      .split('/')
+      .pop()!
+      .replace(/\.json$/, '')
     if (checkGameFile(id, raw).length === 0) games.push(toDefinition(id, raw as Record<string, unknown>))
   }
   return games.sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export const GAME_FILES: Record<string, unknown> = import.meta.glob(['../../games/*.json', '!../../games/schema.json'], { eager: true, import: 'default' })
+export const GAME_FILES: Record<string, unknown> = import.meta.glob(
+  ['../../games/*.json', '!../../games/schema.json'],
+  { eager: true, import: 'default' },
+)
 export const GAMES: GameDefinition[] = loadGames(GAME_FILES)
 
 export function gameById(id: string): GameDefinition | undefined {

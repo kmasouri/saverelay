@@ -25,7 +25,9 @@ export function createShutdown(exit: (code: number) => void, log: (msg: string) 
 
   async function stop(step: ShutdownStep): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<'timeout'>((resolve) => (timer = setTimeout(() => resolve('timeout'), step.timeoutMs)))
+    const timeout = new Promise<'timeout'>(
+      (resolve) => (timer = setTimeout(() => resolve('timeout'), step.timeoutMs)),
+    )
     try {
       const result = await Promise.race([Promise.resolve().then(step.run), timeout])
       if (result === 'timeout') log(`Shutdown: gave up waiting for ${step.name} after ${step.timeoutMs} ms`)

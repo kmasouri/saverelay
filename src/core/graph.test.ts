@@ -8,13 +8,46 @@ let seq = 0
 
 function v(device: string, parents: string[] = [], id = `v${++seq}`, at = ++seq): CaptureEvent {
   const files = [{ path: 'w.a7s', size: 10, sha256: id.padEnd(64, '0'), mtimeMs: at }]
-  return { schema: 1, id, worldId: W, deviceId: device, deviceName: `Friend ${device.toUpperCase()}`, at, kind: 'capture', contentId: contentIdOf(W, files), files, parents, reason: parents.length ? 'local' : 'import' }
+  return {
+    schema: 1,
+    id,
+    worldId: W,
+    deviceId: device,
+    deviceName: `Friend ${device.toUpperCase()}`,
+    at,
+    kind: 'capture',
+    contentId: contentIdOf(W, files),
+    files,
+    parents,
+    reason: parents.length ? 'local' : 'import',
+  }
 }
 function decision(candidates: string[], selected: string): SyncEvent {
-  return { schema: 1, id: `d${++seq}`, worldId: W, deviceId: 'a', deviceName: 'Friend A', at: ++seq, kind: 'decision', candidates, selected, basis: 'user' }
+  return {
+    schema: 1,
+    id: `d${++seq}`,
+    worldId: W,
+    deviceId: 'a',
+    deviceName: 'Friend A',
+    at: ++seq,
+    kind: 'decision',
+    candidates,
+    selected,
+    basis: 'user',
+  }
 }
 function applied(device: string, of: CaptureEvent): SyncEvent {
-  return { schema: 1, id: `ap${++seq}`, worldId: W, deviceId: device, deviceName: `Friend ${device.toUpperCase()}`, at: ++seq, kind: 'applied', contentId: of.contentId, versionIds: [of.id] }
+  return {
+    schema: 1,
+    id: `ap${++seq}`,
+    worldId: W,
+    deviceId: device,
+    deviceName: `Friend ${device.toUpperCase()}`,
+    at: ++seq,
+    kind: 'applied',
+    contentId: of.contentId,
+    versionIds: [of.id],
+  }
 }
 const byId = (g: ReturnType<typeof buildGraph>) => Object.fromEntries(g.nodes.map((n) => [n.id, n]))
 
@@ -76,7 +109,19 @@ describe('history graph', () => {
   it('links a restore to the version it brought back', () => {
     const a = v('a')
     const b = v('b', [a.id])
-    const r: SyncEvent = { schema: 1, id: 'r', worldId: W, deviceId: 'a', deviceName: 'Friend A', at: ++seq, kind: 'restore', contentId: a.contentId, files: a.files, parents: [b.id], restoredFrom: a.id }
+    const r: SyncEvent = {
+      schema: 1,
+      id: 'r',
+      worldId: W,
+      deviceId: 'a',
+      deviceName: 'Friend A',
+      at: ++seq,
+      kind: 'restore',
+      contentId: a.contentId,
+      files: a.files,
+      parents: [b.id],
+      restoredFrom: a.id,
+    }
     const n = byId(buildGraph([a, b, r]))
     expect(n.r.restoredFrom).toBe(a.id)
     expect(n.r.latest).toBe(true)
@@ -109,7 +154,17 @@ describe('history graph', () => {
   })
 
   it('clears versions past the group limit, but never the latest or an open fork', () => {
-    const keep: SyncEvent = { schema: 1, id: `p${++seq}`, worldId: W, deviceId: 'a', deviceName: 'Friend A', at: ++seq, kind: 'policy', policy: 'ask', keepVersions: 2 }
+    const keep: SyncEvent = {
+      schema: 1,
+      id: `p${++seq}`,
+      worldId: W,
+      deviceId: 'a',
+      deviceName: 'Friend A',
+      at: ++seq,
+      kind: 'policy',
+      policy: 'ask',
+      keepVersions: 2,
+    }
     const a = v('a')
     const b = v('b', [a.id])
     const c = v('c', [b.id])
@@ -125,7 +180,17 @@ describe('history graph', () => {
   })
 
   it('keeps a file that an old version shares with a kept one', () => {
-    const keep: SyncEvent = { schema: 1, id: `p${++seq}`, worldId: W, deviceId: 'a', deviceName: 'Friend A', at: ++seq, kind: 'policy', policy: 'ask', keepVersions: 1 }
+    const keep: SyncEvent = {
+      schema: 1,
+      id: `p${++seq}`,
+      worldId: W,
+      deviceId: 'a',
+      deviceName: 'Friend A',
+      at: ++seq,
+      kind: 'policy',
+      policy: 'ask',
+      keepVersions: 1,
+    }
     const a = v('a')
     const b: CaptureEvent = { ...v('b', [a.id]), files: [...a.files] }
     expect(filesToClear([keep, a, b]).has(a.files[0].sha256)).toBe(false)
@@ -135,7 +200,17 @@ describe('history graph', () => {
     const a = v('a')
     const b = v('b', [a.id])
     expect(buildGraph([a, b]).nodes.some((x) => x.cleared)).toBe(false)
-    const all: SyncEvent = { schema: 1, id: `p${++seq}`, worldId: W, deviceId: 'a', deviceName: 'Friend A', at: ++seq, kind: 'policy', policy: 'ask', keepVersions: 0 }
+    const all: SyncEvent = {
+      schema: 1,
+      id: `p${++seq}`,
+      worldId: W,
+      deviceId: 'a',
+      deviceName: 'Friend A',
+      at: ++seq,
+      kind: 'policy',
+      policy: 'ask',
+      keepVersions: 0,
+    }
     expect(buildGraph([all, a, b]).nodes.some((x) => x.cleared)).toBe(false)
   })
 })

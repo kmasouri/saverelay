@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { measureClockOffset } from './clock'
 
-const reply = (date: string | null): typeof fetch => (async () => new Response(null, { headers: date ? { date } : {} })) as typeof fetch
+const reply = (date: string | null): typeof fetch =>
+  (async () => new Response(null, { headers: date ? { date } : {} })) as typeof fetch
 
 describe('measureClockOffset', () => {
   it('reads how far behind real time this clock is from the Date header', async () => {
@@ -12,6 +13,10 @@ describe('measureClockOffset', () => {
   })
   it('gives up without a usable answer', async () => {
     expect(await measureClockOffset(reply(null))).toBeNull()
-    expect(await measureClockOffset((async () => { throw new Error('offline') }) as typeof fetch)).toBeNull()
+    expect(
+      await measureClockOffset((async () => {
+        throw new Error('offline')
+      }) as typeof fetch),
+    ).toBeNull()
   })
 })

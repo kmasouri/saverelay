@@ -30,7 +30,11 @@ function cachedLister(): Lister {
 }
 
 /** Expands `{placeholder}/a/*\/b` into the folders that exist. */
-export async function expandSavePath(pattern: string, places: Partial<Record<Placeholder, string>>, list: Lister = cachedLister()): Promise<string[]> {
+export async function expandSavePath(
+  pattern: string,
+  places: Partial<Record<Placeholder, string>>,
+  list: Lister = cachedLister(),
+): Promise<string[]> {
   const m = /^\{([a-z]+)\}(.*)$/.exec(pattern)
   const root = m ? places[m[1] as Placeholder] : undefined
   if (!m || !root) return []
@@ -42,7 +46,8 @@ export async function expandSavePath(pattern: string, places: Partial<Record<Pla
       const match = segment.includes('*') || segment.includes('?') ? globToRegExp(segment) : null
       for (const e of entries) {
         if (!e.isDirectory()) continue
-        if (match ? match.test(e.name) : e.name.toLowerCase() === segment.toLowerCase()) next.push(join(dir, e.name))
+        if (match ? match.test(e.name) : e.name.toLowerCase() === segment.toLowerCase())
+          next.push(join(dir, e.name))
       }
     }
     level = next
@@ -51,7 +56,10 @@ export async function expandSavePath(pattern: string, places: Partial<Record<Pla
   return level
 }
 
-export async function findSaves(games: GameDefinition[], places: Partial<Record<Placeholder, string>>): Promise<FoundSave[]> {
+export async function findSaves(
+  games: GameDefinition[],
+  places: Partial<Record<Placeholder, string>>,
+): Promise<FoundSave[]> {
   const out: FoundSave[] = []
   const list = cachedLister()
   for (const game of games) {
@@ -61,9 +69,19 @@ export async function findSaves(games: GameDefinition[], places: Partial<Record<
       const files = await readdir(dir).catch(() => [] as string[])
       const saves = files.filter((f) => want.test(f))
       if (!saves.length) continue
-      const times = await Promise.all(saves.map((f) => stat(join(dir, f)).then((s) => s.mtimeMs, () => 0)))
+      const times = await Promise.all(
+        saves.map((f) =>
+          stat(join(dir, f)).then(
+            (s) => s.mtimeMs,
+            () => 0,
+          ),
+        ),
+      )
       const folder = basename(dir)
-      const name = game.stripPrefix && folder.startsWith(game.stripPrefix) ? folder.slice(game.stripPrefix.length) : folder
+      const name =
+        game.stripPrefix && folder.startsWith(game.stripPrefix)
+          ? folder.slice(game.stripPrefix.length)
+          : folder
       out.push({ gameId: game.id, gameName: game.name, name, path: dir, lastPlayedAt: Math.max(...times) })
     }
   }

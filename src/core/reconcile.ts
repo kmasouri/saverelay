@@ -2,7 +2,18 @@
 // continuation. Deterministic so every peer converges on the same answer.
 
 import { snapshotModifiedAt } from './history'
-import { compareEvents, fileClockOffset, isVersion, realTime, type DecisionEvent, type FileEntry, type Policy, type PolicyEvent, type SyncEvent, type VersionEvent } from './types'
+import {
+  compareEvents,
+  fileClockOffset,
+  isVersion,
+  realTime,
+  type DecisionEvent,
+  type FileEntry,
+  type Policy,
+  type PolicyEvent,
+  type SyncEvent,
+  type VersionEvent,
+} from './types'
 
 export interface Candidate {
   contentId: string
@@ -31,11 +42,21 @@ export interface PolicySetting {
 export type Resolution =
   | { state: 'empty'; policy: PolicySetting }
   | { state: 'ok'; accepted: Candidate; candidates: Candidate[]; policy: PolicySetting }
-  | { state: 'auto-resolved'; accepted: Candidate; candidates: Candidate[]; headIds: string[]; policy: PolicySetting; note: string }
+  | {
+      state: 'auto-resolved'
+      accepted: Candidate
+      candidates: Candidate[]
+      headIds: string[]
+      policy: PolicySetting
+      note: string
+    }
   | { state: 'conflict'; candidates: Candidate[]; headIds: string[]; policy: PolicySetting; note?: string }
 
 export function currentPolicy(events: SyncEvent[]): PolicySetting {
-  const latest = events.filter((e): e is PolicyEvent => e.kind === 'policy').sort(compareEvents).at(-1)
+  const latest = events
+    .filter((e): e is PolicyEvent => e.kind === 'policy')
+    .sort(compareEvents)
+    .at(-1)
   if (!latest) return { policy: 'ask', keepVersions: DEFAULT_KEEP_VERSIONS }
   return {
     policy: latest.policy,
@@ -54,7 +75,12 @@ function decisionPredecessors(decisions: DecisionEvent[]): Map<string, string[]>
   const ids = new Set(decisions.map((d) => d.id))
   const legacy = decisions.filter((d) => !d.seen)
   return new Map(
-    decisions.map((d) => [d.id, d.seen ? d.seen.filter((id) => ids.has(id) && id !== d.id) : legacy.filter((l) => compareEvents(l, d) < 0).map((l) => l.id)]),
+    decisions.map((d) => [
+      d.id,
+      d.seen
+        ? d.seen.filter((id) => ids.has(id) && id !== d.id)
+        : legacy.filter((l) => compareEvents(l, d) < 0).map((l) => l.id),
+    ]),
   )
 }
 
@@ -84,7 +110,10 @@ export function orderDecisions(events: SyncEvent[]): DecisionEvent[] {
 export function latestDecisions(events: SyncEvent[]): string[] {
   const decisions = events.filter((e): e is DecisionEvent => e.kind === 'decision')
   const before = new Set([...decisionPredecessors(decisions).values()].flat())
-  return decisions.filter((d) => !before.has(d.id)).map((d) => d.id).sort()
+  return decisions
+    .filter((d) => !before.has(d.id))
+    .map((d) => d.id)
+    .sort()
 }
 
 /**
@@ -92,7 +121,10 @@ export function latestDecisions(events: SyncEvent[]): string[] {
  * loses to one it hadn't seen, made at about the same time: someone who had seen a
  * choice no longer had those saves to pick from.
  */
-function applyDecisions(events: SyncEvent[], versions: Map<string, VersionEvent>): { superseded: Map<string, DecisionEvent>; overruled: Overruled[] } {
+function applyDecisions(
+  events: SyncEvent[],
+  versions: Map<string, VersionEvent>,
+): { superseded: Map<string, DecisionEvent>; overruled: Overruled[] } {
   /** Rejected version id -> the decision that rejected it. */
   const superseded = new Map<string, DecisionEvent>()
   const overruled: Overruled[] = []
@@ -151,7 +183,15 @@ function groupCandidates(headEvents: VersionEvent[]): Candidate[] {
   for (const v of [...headEvents].sort(compareEvents)) {
     let c = byContent.get(v.contentId)
     if (!c) {
-      c = { contentId: v.contentId, versionIds: [], files: v.files, modifiedAt: snapshotModifiedAt(v.files), timeVerified: false, deviceIds: [], deviceNames: [] }
+      c = {
+        contentId: v.contentId,
+        versionIds: [],
+        files: v.files,
+        modifiedAt: snapshotModifiedAt(v.files),
+        timeVerified: false,
+        deviceIds: [],
+        deviceNames: [],
+      }
       byContent.set(v.contentId, c)
     }
     // Same content saved on several PCs: take the times from the first whose clock was checked.
@@ -167,7 +207,9 @@ function groupCandidates(headEvents: VersionEvent[]): Candidate[] {
       c.deviceNames.push(v.deviceName)
     }
   }
-  return [...byContent.values()].sort((a, b) => b.modifiedAt - a.modifiedAt || (a.contentId < b.contentId ? -1 : 1))
+  return [...byContent.values()].sort(
+    (a, b) => b.modifiedAt - a.modifiedAt || (a.contentId < b.contentId ? -1 : 1),
+  )
 }
 
 export function resolve(events: SyncEvent[]): Resolution {
@@ -181,7 +223,13 @@ export function resolve(events: SyncEvent[]): Resolution {
   if (policy.policy === 'latest-modified') {
     // A PC whose clock wasn't checked could claim any time, so it never wins automatically.
     if (candidates.some((c) => !c.timeVerified)) {
-      return { state: 'conflict', candidates, headIds, policy, note: 'Newest save wins only picks when every PC’s clock was checked. One of these was saved offline or by an older SaveRelay.' }
+      return {
+        state: 'conflict',
+        candidates,
+        headIds,
+        policy,
+        note: 'Newest save wins only picks when every PC’s clock was checked. One of these was saved offline or by an older SaveRelay.',
+      }
     }
     // Candidates are already ordered by corrected modification time, contentId as a stable tie-break.
     const tie = candidates[0].modifiedAt === candidates[1].modifiedAt
@@ -191,13 +239,22 @@ export function resolve(events: SyncEvent[]): Resolution {
       candidates,
       headIds,
       policy,
-      note: tie ? 'Equal modification times; chosen by stable content id tie-break.' : 'Latest original save modification time wins.',
+      note: tie
+        ? 'Equal modification times; chosen by stable content id tie-break.'
+        : 'Latest original save modification time wins.',
     }
   }
   if (policy.policy === 'preferred-device' && policy.preferredDeviceId) {
     const preferred = candidates.filter((c) => c.deviceIds.includes(policy.preferredDeviceId!))
     if (preferred.length === 1) {
-      return { state: 'auto-resolved', accepted: preferred[0], candidates, headIds, policy, note: 'Preferred device wins.' }
+      return {
+        state: 'auto-resolved',
+        accepted: preferred[0],
+        candidates,
+        headIds,
+        policy,
+        note: 'Preferred device wins.',
+      }
     }
   }
   return { state: 'conflict', candidates, headIds, policy }

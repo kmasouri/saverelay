@@ -68,7 +68,11 @@ export class Syncthing {
     const port = Number((await readFile(this.portFile, 'utf8').catch(() => '')).trim())
     if (!port) return false
     try {
-      await fetch(`http://127.0.0.1:${port}/rest/system/shutdown`, { method: 'POST', headers: { 'X-API-Key': this.opts.apiKey }, signal: AbortSignal.timeout(5_000) })
+      await fetch(`http://127.0.0.1:${port}/rest/system/shutdown`, {
+        method: 'POST',
+        headers: { 'X-API-Key': this.opts.apiKey },
+        signal: AbortSignal.timeout(5_000),
+      })
     } catch {
       return false
     }
@@ -84,8 +88,18 @@ export class Syncthing {
     this.stopping = false
     const child = spawn(
       this.opts.binary,
-      ['serve', `--home=${this.opts.home}`, '--no-browser', `--gui-address=127.0.0.1:${port}`, `--gui-apikey=${this.opts.apiKey}`],
-      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, STNOUPGRADE: '1', STNORESTART: '1' } },
+      [
+        'serve',
+        `--home=${this.opts.home}`,
+        '--no-browser',
+        `--gui-address=127.0.0.1:${port}`,
+        `--gui-apikey=${this.opts.apiKey}`,
+      ],
+      {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, STNOUPGRADE: '1', STNORESTART: '1' },
+      },
     )
     this.child = child
     const forward = (buf: Buffer): void => {
@@ -160,7 +174,10 @@ export class Syncthing {
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     const res = await fetch(this.base + path, {
       method,
-      headers: { 'X-API-Key': this.opts.apiKey, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+      headers: {
+        'X-API-Key': this.opts.apiKey,
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
       body: body !== undefined ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(15_000),
     })
@@ -195,11 +212,16 @@ export class Syncthing {
 
   /** Forgets a device's connection attempt; a new attempt shows it again. */
   async dismissPendingDevice(deviceId: string): Promise<void> {
-    await this.request('DELETE', `/rest/cluster/pending/devices?device=${encodeURIComponent(deviceId)}`).catch(() => undefined)
+    await this.request(
+      'DELETE',
+      `/rest/cluster/pending/devices?device=${encodeURIComponent(deviceId)}`,
+    ).catch(() => undefined)
   }
 
   async removeDevice(deviceId: string): Promise<void> {
-    await this.request('DELETE', `/rest/config/devices/${encodeURIComponent(deviceId)}`).catch(() => undefined)
+    await this.request('DELETE', `/rest/config/devices/${encodeURIComponent(deviceId)}`).catch(
+      () => undefined,
+    )
   }
 
   async ensureFolder(worldId: string, label: string, path: string, deviceIds: string[]): Promise<void> {
@@ -226,15 +248,22 @@ export class Syncthing {
    * Syncthing answers only once the scan is done, so `sub` keeps it to a quick subfolder.
    */
   async scan(worldId: string, sub?: string): Promise<void> {
-    await this.request('POST', `/rest/db/scan?folder=${encodeURIComponent(FOLDER_PREFIX + worldId)}${sub ? `&sub=${encodeURIComponent(sub)}` : ''}`)
+    await this.request(
+      'POST',
+      `/rest/db/scan?folder=${encodeURIComponent(FOLDER_PREFIX + worldId)}${sub ? `&sub=${encodeURIComponent(sub)}` : ''}`,
+    )
   }
 
   async removeFolder(worldId: string): Promise<void> {
-    await this.request('DELETE', `/rest/config/folders/${encodeURIComponent(FOLDER_PREFIX + worldId)}`).catch(() => undefined)
+    await this.request('DELETE', `/rest/config/folders/${encodeURIComponent(FOLDER_PREFIX + worldId)}`).catch(
+      () => undefined,
+    )
   }
 
   async pendingFolders(): Promise<PendingFolder[]> {
-    const raw = await this.get<Record<string, { offeredBy: Record<string, { label?: string }> }>>('/rest/cluster/pending/folders')
+    const raw = await this.get<Record<string, { offeredBy: Record<string, { label?: string }> }>>(
+      '/rest/cluster/pending/folders',
+    )
     return Object.entries(raw ?? {})
       .filter(([id]) => id.startsWith(FOLDER_PREFIX))
       .map(([folderId, v]) => ({
@@ -245,24 +274,36 @@ export class Syncthing {
   }
 
   async pendingDevices(): Promise<{ deviceId: string; name: string; address: string }[]> {
-    const raw = await this.get<Record<string, { name?: string; address?: string }>>('/rest/cluster/pending/devices')
-    return Object.entries(raw ?? {}).map(([deviceId, v]) => ({ deviceId, name: v.name ?? '', address: v.address ?? '' }))
+    const raw = await this.get<Record<string, { name?: string; address?: string }>>(
+      '/rest/cluster/pending/devices',
+    )
+    return Object.entries(raw ?? {}).map(([deviceId, v]) => ({
+      deviceId,
+      name: v.name ?? '',
+      address: v.address ?? '',
+    }))
   }
 
   /** When each device was last connected, as Syncthing remembers it across restarts (0 = never). */
   async lastSeen(): Promise<Record<string, number>> {
     const raw = await this.get<Record<string, { lastSeen?: string }>>('/rest/stats/device')
-    return Object.fromEntries(Object.entries(raw ?? {}).map(([id, s]) => [id, Math.max(0, Date.parse(s.lastSeen ?? '') || 0)]))
+    return Object.fromEntries(
+      Object.entries(raw ?? {}).map(([id, s]) => [id, Math.max(0, Date.parse(s.lastSeen ?? '') || 0)]),
+    )
   }
 
   /** Bytes of this world a device still needs, as far as this PC knows. */
   async needBytes(worldId: string, deviceId: string): Promise<number> {
-    const raw = await this.get<{ needBytes?: number }>(`/rest/db/completion?folder=${encodeURIComponent(FOLDER_PREFIX + worldId)}&device=${encodeURIComponent(deviceId)}`)
+    const raw = await this.get<{ needBytes?: number }>(
+      `/rest/db/completion?folder=${encodeURIComponent(FOLDER_PREFIX + worldId)}&device=${encodeURIComponent(deviceId)}`,
+    )
     return Math.max(0, raw?.needBytes ?? 0)
   }
 
   async connections(): Promise<Record<string, boolean>> {
-    const raw = await this.get<{ connections: Record<string, { connected: boolean }> }>('/rest/system/connections')
+    const raw = await this.get<{ connections: Record<string, { connected: boolean }> }>(
+      '/rest/system/connections',
+    )
     return Object.fromEntries(Object.entries(raw.connections ?? {}).map(([id, c]) => [id, c.connected]))
   }
 }

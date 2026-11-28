@@ -13,13 +13,25 @@ describe('history', () => {
   it('download/apply changes availability, not contribution', () => {
     const fs = files({ 'w.a7s': ['a', 1] })
     const cap = capture('a', fs)
-    const applied: SyncEvent = { schema: 1, id: 'ap', worldId: W, deviceId: 'd', deviceName: 'D', at: 99, kind: 'applied', contentId: cap.contentId, versionIds: [cap.id] }
+    const applied: SyncEvent = {
+      schema: 1,
+      id: 'ap',
+      worldId: W,
+      deviceId: 'd',
+      deviceName: 'D',
+      at: 99,
+      kind: 'applied',
+      contentId: cap.contentId,
+      versionIds: [cap.id],
+    }
     const [g] = buildHistory([cap, applied])
     expect(g.contributions).toHaveLength(1)
     expect(g.availableOn.map((d) => d.deviceId)).toEqual(['a', 'd'])
   })
   it('different bytes stay separate (no equivalence claimed)', () => {
-    expect(buildHistory([capture('a', files({ 'w.a7s': ['a', 1] })), capture('b', files({ 'w.a7s': ['b', 1] }))])).toHaveLength(2)
+    expect(
+      buildHistory([capture('a', files({ 'w.a7s': ['a', 1] })), capture('b', files({ 'w.a7s': ['b', 1] }))]),
+    ).toHaveLength(2)
   })
   it('policy changes leave history untouched', () => {
     const evs = [capture('a', files({ 'w.a7s': ['a', 1] })), capture('b', files({ 'w.a7s': ['b', 2] }))]

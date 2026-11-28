@@ -61,7 +61,13 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
         home: join(root, name, 'st'),
         apiKey: `key-${name}-0123456789`,
         log: (m) => logs.push(`${name} ${m}`),
-        options: { listenAddresses: [`tcp://127.0.0.1:${port}`], globalAnnounceEnabled: false, localAnnounceEnabled: false, relaysEnabled: false, natEnabled: false },
+        options: {
+          listenAddresses: [`tcp://127.0.0.1:${port}`],
+          globalAnnounceEnabled: false,
+          localAnnounceEnabled: false,
+          relaysEnabled: false,
+          natEnabled: false,
+        },
       })
       await st.start()
       cleanup.push(() => st.stop())
@@ -85,7 +91,17 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
     const a = await make('Alice')
     const b = await make('Bob')
     dump = async () =>
-      JSON.stringify({ a: a.engine.snapshot().worlds, b: b.engine.snapshot().worlds, aTree: await listTree(join(root, 'Alice', 'data', 'staging')), bTree: await listTree(join(root, 'Bob', 'data', 'staging')), bSaves: await listTree(b.saves) }, null, 1)
+      JSON.stringify(
+        {
+          a: a.engine.snapshot().worlds,
+          b: b.engine.snapshot().worlds,
+          aTree: await listTree(join(root, 'Alice', 'data', 'staging')),
+          bTree: await listTree(join(root, 'Bob', 'data', 'staging')),
+          bSaves: await listTree(b.saves),
+        },
+        null,
+        1,
+      )
     await a.engine.addPeer(b.engine.invite())
     await b.engine.addPeer(a.engine.invite())
     await a.st.ensureDevice(b.st.myId, 'Bob', [`tcp://127.0.0.1:${b.port}`])
@@ -93,22 +109,49 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
     await a.engine.start(1000)
     await b.engine.start(1000)
     await until('devices to connect', async () => a.engine.snapshot().peers[0]?.connected === true)
-    await until('Alice to record when she last saw Bob', async () => ((await a.st.lastSeen())[b.st.myId] ?? 0) > 0, 30_000)
+    await until(
+      'Alice to record when she last saw Bob',
+      async () => ((await a.st.lastSeen())[b.st.myId] ?? 0) > 0,
+      30_000,
+    )
 
     await writeFile(join(a.saves, 'world.sav'), 'alice-progress-1')
     const bobId = a.engine.config.peers[0].deviceId
-    await a.engine.addWorld({ name: 'Test World', gameId: 'custom', localPath: a.saves, processNames: [], include: ['*.sav'], exclude: [], sharedWith: [bobId] })
+    await a.engine.addWorld({
+      name: 'Test World',
+      gameId: 'custom',
+      localPath: a.saves,
+      processNames: [],
+      include: ['*.sav'],
+      exclude: [],
+      sharedWith: [bobId],
+    })
 
     await until('Bob to see the invitation', async () => b.engine.snapshot().invitations.length === 1)
     const inv = b.engine.snapshot().invitations[0]
     expect(inv.label).toBe('Test World')
-    await b.engine.joinWorld(inv.folderId, { name: inv.label, gameId: 'custom', localPath: b.saves, processNames: [], include: ['*.sav'], exclude: [], sharedWith: [], mode: 'receive' })
+    await b.engine.joinWorld(inv.folderId, {
+      name: inv.label,
+      gameId: 'custom',
+      localPath: b.saves,
+      processNames: [],
+      include: ['*.sav'],
+      exclude: [],
+      sharedWith: [],
+      mode: 'receive',
+    })
 
-    await until('Bob to receive the save', async () => (await readFile(join(b.saves, 'world.sav'), 'utf8')) === 'alice-progress-1')
+    await until(
+      'Bob to receive the save',
+      async () => (await readFile(join(b.saves, 'world.sav'), 'utf8')) === 'alice-progress-1',
+    )
 
     // Bob plays on; Alice gets it back.
     await writeFile(join(b.saves, 'world.sav'), 'bob-progress-2')
-    await until('Alice to receive Bob’s continuation', async () => (await readFile(join(a.saves, 'world.sav'), 'utf8')) === 'bob-progress-2')
+    await until(
+      'Alice to receive Bob’s continuation',
+      async () => (await readFile(join(a.saves, 'world.sav'), 'utf8')) === 'bob-progress-2',
+    )
 
     const { groups } = await a.engine.history(a.engine.snapshot().worlds[0].id)
     expect(groups.map((g) => g.contributions[0].deviceName)).toEqual(['Bob', 'Alice'])
@@ -124,7 +167,13 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
         home: join(root, name, 'st'),
         apiKey: `key-${name}-0123456789`,
         log: (m) => logs.push(`${name} ${m}`),
-        options: { listenAddresses: [`tcp://127.0.0.1:${port}`], globalAnnounceEnabled: false, localAnnounceEnabled: false, relaysEnabled: false, natEnabled: false },
+        options: {
+          listenAddresses: [`tcp://127.0.0.1:${port}`],
+          globalAnnounceEnabled: false,
+          localAnnounceEnabled: false,
+          relaysEnabled: false,
+          natEnabled: false,
+        },
       })
       await st.start()
       cleanup.push(() => st.stop())
@@ -143,16 +192,31 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
     }
     const a = await make('Alice')
     const b = await make('Bob')
-    dump = async () => JSON.stringify({ aPeers: a.engine.snapshot().peers, bRequests: b.engine.snapshot().friendRequests, bPending: b.engine.snapshot().pendingDevices }, null, 1)
+    dump = async () =>
+      JSON.stringify(
+        {
+          aPeers: a.engine.snapshot().peers,
+          bRequests: b.engine.snapshot().friendRequests,
+          bPending: b.engine.snapshot().pendingDevices,
+        },
+        null,
+        1,
+      )
 
     // Only Alice adds Bob. Her connection attempt carries her invite as its name.
     await a.engine.addPeer(b.engine.invite())
     await a.st.ensureDevice(b.st.myId, 'Bob', [`tcp://127.0.0.1:${b.port}`])
-    await until('Bob to get a friend request from Alice', async () => b.engine.snapshot().friendRequests.some((r) => r.name === 'Alice'))
+    await until('Bob to get a friend request from Alice', async () =>
+      b.engine.snapshot().friendRequests.some((r) => r.name === 'Alice'),
+    )
 
     await b.engine.acceptFriendRequest(a.st.myId)
     await b.st.ensureDevice(a.st.myId, 'Alice', [`tcp://127.0.0.1:${a.port}`])
-    await until('Alice and Bob to connect', async () => a.engine.snapshot().peers[0]?.connected === true && b.engine.snapshot().peers[0]?.connected === true)
+    await until(
+      'Alice and Bob to connect',
+      async () =>
+        a.engine.snapshot().peers[0]?.connected === true && b.engine.snapshot().peers[0]?.connected === true,
+    )
     expect(b.engine.snapshot().peers.map((p) => p.name)).toEqual(['Alice'])
   })
 
@@ -165,7 +229,12 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
         home: join(root, 'st'),
         apiKey: 'key-leftover-0123456789',
         log: (m) => logs.push(`Leftover ${m}`),
-        options: { globalAnnounceEnabled: false, localAnnounceEnabled: false, relaysEnabled: false, natEnabled: false },
+        options: {
+          globalAnnounceEnabled: false,
+          localAnnounceEnabled: false,
+          relaysEnabled: false,
+          natEnabled: false,
+        },
       })
     const leftover = make()
     await leftover.start()

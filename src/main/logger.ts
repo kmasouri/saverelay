@@ -3,7 +3,11 @@ import { join } from 'node:path'
 
 const MAX_BYTES = 5 * 1024 * 1024
 
-export function createLogger(dir: string): { log: (msg: string) => void; file: string; recent: () => string[] } {
+export function createLogger(dir: string): {
+  log: (msg: string) => void
+  file: string
+  recent: () => string[]
+} {
   mkdirSync(dir, { recursive: true })
   const file = join(dir, 'main.log')
   const ring: string[] = []

@@ -39,17 +39,30 @@ export class Updater extends EventEmitter {
     if (!app.isPackaged) return
     autoUpdater.autoDownload = true
     autoUpdater.autoInstallOnAppQuit = true
-    autoUpdater.logger = { info: (m: unknown) => log(`[updater] ${String(m)}`), warn: (m: unknown) => log(`[updater] ${String(m)}`), error: (m: unknown) => log(`[updater] ${String(m)}`), debug: () => {} }
+    autoUpdater.logger = {
+      info: (m: unknown) => log(`[updater] ${String(m)}`),
+      warn: (m: unknown) => log(`[updater] ${String(m)}`),
+      error: (m: unknown) => log(`[updater] ${String(m)}`),
+      debug: () => {},
+    }
     autoUpdater.on('checking-for-update', () => this.set({ status: 'checking' }))
-    autoUpdater.on('update-available', (info) => this.set({ status: 'downloading', version: info.version, progress: 0 }))
+    autoUpdater.on('update-available', (info) =>
+      this.set({ status: 'downloading', version: info.version, progress: 0 }),
+    )
     autoUpdater.on('update-not-available', () => this.set({ status: 'up-to-date', checkedAt: Date.now() }))
-    autoUpdater.on('download-progress', (p) => this.set({ ...this.state, status: 'downloading', progress: Math.round(p.percent) }))
+    autoUpdater.on('download-progress', (p) =>
+      this.set({ ...this.state, status: 'downloading', progress: Math.round(p.percent) }),
+    )
     autoUpdater.on('update-downloaded', (info) => {
       this.set({ status: 'ready', version: info.version, checkedAt: Date.now() })
-      const body = this.auto.enabled() ? `Version ${info.version} installs once you're not playing and nobody is downloading from you.` : `Version ${info.version} installs the next time SaveRelay restarts.`
+      const body = this.auto.enabled()
+        ? `Version ${info.version} installs once you're not playing and nobody is downloading from you.`
+        : `Version ${info.version} installs the next time SaveRelay restarts.`
       new Notification({ title: 'SaveRelay update ready', body }).show()
     })
-    autoUpdater.on('error', (err) => this.set({ status: 'error', error: err?.message ?? String(err), checkedAt: Date.now() }))
+    autoUpdater.on('error', (err) =>
+      this.set({ status: 'error', error: err?.message ?? String(err), checkedAt: Date.now() }),
+    )
   }
 
   private set(state: UpdateState): void {
@@ -76,7 +89,11 @@ export class Updater extends EventEmitter {
     try {
       await autoUpdater.checkForUpdates()
     } catch (err) {
-      this.set({ status: 'error', error: err instanceof Error ? err.message : String(err), checkedAt: Date.now() })
+      this.set({
+        status: 'error',
+        error: err instanceof Error ? err.message : String(err),
+        checkedAt: Date.now(),
+      })
     }
   }
 

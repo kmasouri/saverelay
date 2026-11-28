@@ -11,16 +11,19 @@ afterAll(async () => {
 })
 
 describe('game catalogue examples', () => {
-  it.each(GAMES.filter((g) => g.example).map((g) => [g.id, g] as [string, GameDefinition]))('%s finds the saves in its example', async (_id, game) => {
-    const root = await mkdtemp(join(tmpdir(), 'saverelay-games-'))
-    roots.push(root)
-    const places = Object.fromEntries(PLACEHOLDERS.map((p) => [p, join(root, p)]))
-    for (const f of game.example!.files) {
-      const path = f.replace(/^\{([a-z]+)\}/, (_m, p: string) => places[p])
-      await mkdir(dirname(path), { recursive: true })
-      await writeFile(path, 'x')
-    }
-    const found = await findSaves([game], places)
-    expect(found.map((s) => s.name).sort()).toEqual([...game.example!.finds].sort())
-  })
+  it.each(GAMES.filter((g) => g.example).map((g) => [g.id, g] as [string, GameDefinition]))(
+    '%s finds the saves in its example',
+    async (_id, game) => {
+      const root = await mkdtemp(join(tmpdir(), 'saverelay-games-'))
+      roots.push(root)
+      const places = Object.fromEntries(PLACEHOLDERS.map((p) => [p, join(root, p)]))
+      for (const f of game.example!.files) {
+        const path = f.replace(/^\{([a-z]+)\}/, (_m, p: string) => places[p])
+        await mkdir(dirname(path), { recursive: true })
+        await writeFile(path, 'x')
+      }
+      const found = await findSaves([game], places)
+      expect(found.map((s) => s.name).sort()).toEqual([...game.example!.finds].sort())
+    },
+  )
 })

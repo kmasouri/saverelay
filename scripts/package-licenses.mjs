@@ -68,9 +68,10 @@ function npmLicenses(root) {
       text: installedPackageLicense(directory, entry),
     })
   }
-  return [...licenses.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, { identifier, text }]) =>
-    section(identifier ? `${name} (${identifier})` : name, text),
-  ).join('\n')
+  return [...licenses.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, { identifier, text }]) => section(identifier ? `${name} (${identifier})` : name, text))
+    .join('\n')
 }
 
 export default function packageLicenses({ appOutDir, arch, electronPlatformName, packager }) {
@@ -84,7 +85,9 @@ export default function packageLicenses({ appOutDir, arch, electronPlatformName,
   const targetArch = Arch[arch]
   const versionFile = join(root, 'resources', 'syncthing', `win32-${targetArch}.version`)
   if (!existsSync(versionFile) || readText(versionFile) !== version) {
-    throw new Error(`Fetch Syncthing ${version} with node scripts/fetch-syncthing.mjs win32 ${targetArch} before packaging`)
+    throw new Error(
+      `Fetch Syncthing ${version} with node scripts/fetch-syncthing.mjs win32 ${targetArch} before packaging`,
+    )
   }
   const chromiumCredits = readText(chromium)
   // Retain the generated credits body and all of its attribution and license text.
@@ -92,7 +95,9 @@ export default function packageLicenses({ appOutDir, arch, electronPlatformName,
   if (!creditsBody) throw new Error('Chromium credits are missing the expected HTML body')
   const credits = creditsBody.replace(/^<body>/i, '').replace(/(?:<\/(?:body|html)>\s*)+$/i, '')
 
-  writeFileSync(join(appOutDir, 'LICENSES.html'), `<!doctype html>
+  writeFileSync(
+    join(appOutDir, 'LICENSES.html'),
+    `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -123,7 +128,8 @@ ${credits}
 ${npmLicenses(root)}
 </body>
 </html>
-`)
+`,
+  )
 
   // Only remove standalone copies after the consolidated document has been written.
   for (const path of [electron, chromium, syncthing]) unlinkSync(path)

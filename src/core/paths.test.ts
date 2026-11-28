@@ -3,7 +3,8 @@ import { isIncluded, normalizeRelPath } from './paths'
 
 describe('paths', () => {
   it('rejects traversal and absolute paths', () => {
-    for (const bad of ['../x', 'a/../../b', '/etc/passwd', 'C:\\x', 'a//b', 'con.txt', 'a\0b', '']) expect(normalizeRelPath(bad)).toBeNull()
+    for (const bad of ['../x', 'a/../../b', '/etc/passwd', 'C:\\x', 'a//b', 'con.txt', 'a\0b', ''])
+      expect(normalizeRelPath(bad)).toBeNull()
     expect(normalizeRelPath('sub\\file.a7s')).toBe('sub/file.a7s')
   })
   it('matches globs', () => {

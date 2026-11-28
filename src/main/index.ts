@@ -1,4 +1,16 @@
-import { app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray, type IpcMainInvokeEvent } from 'electron'
+import {
+  app,
+  BaseWindow,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeImage,
+  Notification,
+  shell,
+  Tray,
+  type IpcMainInvokeEvent,
+} from 'electron'
 import { existsSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { uptime } from 'node:os'
 import { writeFile } from 'node:fs/promises'
@@ -50,7 +62,9 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   process.on('uncaughtException', (err) => fatal('SaveRelay hit an error and has to close', err))
   // Rejections are logged, not fatal: background work already reports its own failures in the UI.
-  process.on('unhandledRejection', (err) => logger.log(`Unhandled rejection: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`))
+  process.on('unhandledRejection', (err) =>
+    logger.log(`Unhandled rejection: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`),
+  )
   main().catch((err) => fatal('SaveRelay could not start', err))
 }
 
@@ -73,7 +87,9 @@ async function main(): Promise<void> {
   const resources = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
   const appIcon = join(resources, 'app-icon.png')
   const exe = process.platform === 'win32' ? 'syncthing.exe' : 'syncthing'
-  const syncthingBin = app.isPackaged ? join(resources, 'syncthing', exe) : join(resources, 'syncthing', `${process.platform}-${process.arch}`, exe)
+  const syncthingBin = app.isPackaged
+    ? join(resources, 'syncthing', exe)
+    : join(resources, 'syncthing', `${process.platform}-${process.arch}`, exe)
 
   let syncthing: Syncthing | null = null
 
@@ -103,7 +119,13 @@ async function main(): Promise<void> {
         )
       }, 5_000)
     }
-    syncthing = new Syncthing({ binary: syncthingBin, home: join(dataDir, 'syncthing'), apiKey: syncthingApiKey, log, onUnexpectedExit: restart })
+    syncthing = new Syncthing({
+      binary: syncthingBin,
+      home: join(dataDir, 'syncthing'),
+      apiKey: syncthingApiKey,
+      log,
+      onUnexpectedExit: restart,
+    })
     const transport = syncthing
     shutdown.add({ name: 'sync program', run: () => transport.stop(), timeoutMs: 15_000 })
     try {
@@ -124,7 +146,16 @@ async function main(): Promise<void> {
     localappdata: localAppData,
     localappdatalow: join(dirname(localAppData), 'LocalLow'),
   }
-  const engine = await Engine.create({ dataDir, documentsDir: app.getPath('documents'), places, syncthing, detector: systemProcessDetector, notify, log, clockOffset: () => measureClockOffset() })
+  const engine = await Engine.create({
+    dataDir,
+    documentsDir: app.getPath('documents'),
+    places,
+    syncthing,
+    detector: systemProcessDetector,
+    notify,
+    log,
+    clockOffset: () => measureClockOffset(),
+  })
   shutdown.add({ name: 'engine', run: () => engine.stop(), timeoutMs: 10_000 })
 
   // An automatic update restarts SaveRelay; it comes back in the tray, the way it was.
@@ -232,7 +263,10 @@ async function main(): Promise<void> {
       if (!warning) return
       e.preventDefault()
       log(`held up shutdown: ${warning}`)
-      notify('Wait before shutting down', `${warning}. Cancel the shutdown and give them a minute, or they can’t continue until you’re back online.`)
+      notify(
+        'Wait before shutting down',
+        `${warning}. Cancel the shutdown and give them a minute, or they can’t continue until you’re back online.`,
+      )
     })
   }
 
@@ -243,7 +277,10 @@ async function main(): Promise<void> {
     const warning = uploadWarning()
     tray.setToolTip(warning ? `SaveRelay\n${warning}. Keep SaveRelay open.` : 'SaveRelay')
     const snap = engine.snapshot()
-    const worldItems = snap.worlds.map((w) => ({ label: `${w.name}: ${w.status.replace(/-/g, ' ')}`, enabled: false }))
+    const worldItems = snap.worlds.map((w) => ({
+      label: `${w.name}: ${w.status.replace(/-/g, ' ')}`,
+      enabled: false,
+    }))
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: 'Open SaveRelay', click: showWindow },
@@ -262,7 +299,11 @@ async function main(): Promise<void> {
   // ---- state push ------------------------------------------------------------
 
   let pushTimer: NodeJS.Timeout | null = null
-  const fullState = () => ({ ...engine.snapshot(), app: { version: app.getVersion(), packaged: app.isPackaged, logFile: logger.file, crashedLastTime }, update: updater.state })
+  const fullState = () => ({
+    ...engine.snapshot(),
+    app: { version: app.getVersion(), packaged: app.isPackaged, logFile: logger.file, crashedLastTime },
+    update: updater.state,
+  })
   const push = (): void => {
     if (pushTimer) return
     pushTimer = setTimeout(() => {
@@ -284,11 +325,18 @@ async function main(): Promise<void> {
     getState: () => fullState(),
     discover: () => engine.discover(),
     pickFolder: async () => {
-      const res = await dialog.showOpenDialog(win!, { properties: ['openDirectory'], title: 'Choose the save folder for this world' })
+      const res = await dialog.showOpenDialog(win!, {
+        properties: ['openDirectory'],
+        title: 'Choose the save folder for this world',
+      })
       return res.canceled ? null : res.filePaths[0]
     },
     pickExe: async () => {
-      const res = await dialog.showOpenDialog(win!, { properties: ['openFile'], title: 'Choose the game program', filters: [{ name: 'Programs', extensions: process.platform === 'win32' ? ['exe'] : ['*'] }] })
+      const res = await dialog.showOpenDialog(win!, {
+        properties: ['openFile'],
+        title: 'Choose the game program',
+        filters: [{ name: 'Programs', extensions: process.platform === 'win32' ? ['exe'] : ['*'] }],
+      })
       return res.canceled ? null : basename(res.filePaths[0])
     },
     folderWarnings: (p) => engine.folderWarnings(str(p)),
@@ -307,7 +355,12 @@ async function main(): Promise<void> {
     acceptFriendRequest: (id) => engine.acceptFriendRequest(str(id, 80)),
     ignoreFriendRequest: (id) => engine.ignoreFriendRequest(str(id, 80)),
     setKeepVersions: (id, n) => engine.setKeepVersions(str(id, 64), Number(n)),
-    setPolicy: (id, policy, preferred) => engine.setPolicy(str(id, 64), str(policy, 32) as Policy, preferred === undefined ? undefined : str(preferred, 64)),
+    setPolicy: (id, policy, preferred) =>
+      engine.setPolicy(
+        str(id, 64),
+        str(policy, 32) as Policy,
+        preferred === undefined ? undefined : str(preferred, 64),
+      ),
     chooseCandidate: (id, contentId) => engine.chooseCandidate(str(id, 64), str(contentId, 64)),
     dismissOverruled: (id, decisionId) => engine.dismissOverruled(str(id, 64), str(decisionId, 64)),
     restore: (id, contentId) => engine.restore(str(id, 64), str(contentId, 64)),
@@ -319,9 +372,23 @@ async function main(): Promise<void> {
     },
     showLog: () => shell.showItemInFolder(logger.file),
     exportDiagnostics: async () => {
-      const res = await dialog.showSaveDialog(win!, { defaultPath: `saverelay-diagnostics-${Date.now()}.json` })
+      const res = await dialog.showSaveDialog(win!, {
+        defaultPath: `saverelay-diagnostics-${Date.now()}.json`,
+      })
       if (res.canceled || !res.filePath) return null
-      await writeFile(res.filePath, JSON.stringify({ ...(await engine.diagnostics()), app: app.getVersion(), update: updater.state, log: logger.recent() }, null, 2))
+      await writeFile(
+        res.filePath,
+        JSON.stringify(
+          {
+            ...(await engine.diagnostics()),
+            app: app.getVersion(),
+            update: updater.state,
+            log: logger.recent(),
+          },
+          null,
+          2,
+        ),
+      )
       return res.filePath
     },
     checkForUpdates: () => updater.check(),
@@ -329,10 +396,14 @@ async function main(): Promise<void> {
   }
   const trusted = (e: IpcMainInvokeEvent): boolean => {
     const url = e.senderFrame?.url ?? ''
-    return url.startsWith('file://') || (!!process.env.ELECTRON_RENDERER_URL && url.startsWith(process.env.ELECTRON_RENDERER_URL))
+    return (
+      url.startsWith('file://') ||
+      (!!process.env.ELECTRON_RENDERER_URL && url.startsWith(process.env.ELECTRON_RENDERER_URL))
+    )
   }
   ipcMain.handle('sr:invoke', async (e, name: unknown, ...args: unknown[]) => {
-    if (!trusted(e) || typeof name !== 'string' || !Object.hasOwn(handlers, name)) throw new Error('Not allowed')
+    if (!trusted(e) || typeof name !== 'string' || !Object.hasOwn(handlers, name))
+      throw new Error('Not allowed')
     try {
       const result = await handlers[name](...args)
       push()

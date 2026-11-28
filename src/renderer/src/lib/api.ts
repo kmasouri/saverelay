@@ -2,7 +2,8 @@
 
 export { uploadingLine } from '../../../core/names'
 
-export type WorldStatus = 'setting-up' | 'up-to-date' | 'playing' | 'waiting-for-peer' | 'pending-update' | 'conflict' | 'error'
+export type WorldStatus =
+  'setting-up' | 'up-to-date' | 'playing' | 'waiting-for-peer' | 'pending-update' | 'conflict' | 'error'
 export type Policy = 'ask' | 'latest-modified' | 'preferred-device'
 
 export interface FileEntry {
@@ -61,13 +62,20 @@ export interface Download {
   etaSeconds: number | null
 }
 
-export const downloadPercent = (d: Download): number => (d.totalBytes ? Math.floor((d.haveBytes / d.totalBytes) * 100) : 0)
+export const downloadPercent = (d: Download): number =>
+  d.totalBytes ? Math.floor((d.haveBytes / d.totalBytes) * 100) : 0
 
 /** "DefectiveWombat's save from Nov 26 · 480 MB of 843 MB · about 2 min left", or why it's paused. */
 export function downloadLine(d: Download): string {
   const from = d.fromNames.length ? d.fromNames.join(' and ') : 'a friend'
-  if (d.paused) return `Continues when ${from} ${d.fromNames.length > 1 ? 'are' : 'is'} online${d.fromLastSeenAt ? ` · last online ${when(d.fromLastSeenAt)}` : ''}`
-  const eta = d.etaSeconds === null ? '' : d.etaSeconds < 60 ? ' · less than a minute left' : ` · about ${d.etaSeconds < 3600 ? `${Math.round(d.etaSeconds / 60)} min` : `${(d.etaSeconds / 3600).toFixed(1)} h`} left`
+  if (d.paused)
+    return `Continues when ${from} ${d.fromNames.length > 1 ? 'are' : 'is'} online${d.fromLastSeenAt ? ` · last online ${when(d.fromLastSeenAt)}` : ''}`
+  const eta =
+    d.etaSeconds === null
+      ? ''
+      : d.etaSeconds < 60
+        ? ' · less than a minute left'
+        : ` · about ${d.etaSeconds < 3600 ? `${Math.round(d.etaSeconds / 60)} min` : `${(d.etaSeconds / 3600).toFixed(1)} h`} left`
   return `${d.fromNames.length ? `${from}’s` : 'The'} save from ${when(d.savedAt)} · ${bytes(d.haveBytes)} of ${bytes(d.totalBytes)}${eta}`
 }
 
@@ -89,7 +97,15 @@ export interface UpdateState {
 }
 
 export interface AppState {
-  device: { name: string; nameChosen: boolean; deviceId: string; syncthingId: string; invite: string; startAtLogin: boolean; autoUpdate: boolean }
+  device: {
+    name: string
+    nameChosen: boolean
+    deviceId: string
+    syncthingId: string
+    invite: string
+    startAtLogin: boolean
+    autoUpdate: boolean
+  }
   transport: { ok: boolean; error: string | null }
   /** How far off this PC's clock is ("7 minutes ahead"), when it's enough to warn about. */
   clockWarning: string | null
@@ -222,4 +238,8 @@ export function bytes(n: number): string {
 
 export const totalSize = (files: FileEntry[]): number => files.reduce((s, f) => s + f.size, 0)
 export const shortId = (id: string): string => id.slice(0, 8)
-export const splitList = (s: string): string[] => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean)
+export const splitList = (s: string): string[] =>
+  s
+    .split(/[,\n]/)
+    .map((x) => x.trim())
+    .filter(Boolean)

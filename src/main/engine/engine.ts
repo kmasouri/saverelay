@@ -16,8 +16,25 @@ import { buildHistory, type ContentGroup } from '../../core/history'
 import { decodeInvite, encodeInvite, signEvent } from '../../core/identity'
 import { contentIdOf } from '../../core/manifest'
 import { globToRegExp } from '../../core/paths'
-import { DEFAULT_KEEP_VERSIONS, currentPolicy, latestDecisions, overruledDecisions, resolve, type Candidate, type Overruled, type Resolution } from '../../core/reconcile'
-import { SCHEMA, compareEvents, fileClockOffset, isVersion, type FileEntry, type Policy, type SyncEvent } from '../../core/types'
+import {
+  DEFAULT_KEEP_VERSIONS,
+  currentPolicy,
+  latestDecisions,
+  overruledDecisions,
+  resolve,
+  type Candidate,
+  type Overruled,
+  type Resolution,
+} from '../../core/reconcile'
+import {
+  SCHEMA,
+  compareEvents,
+  fileClockOffset,
+  isVersion,
+  type FileEntry,
+  type Policy,
+  type SyncEvent,
+} from '../../core/types'
 import { applySnapshot, recoverJournal } from './applier'
 import { findSaves, type FoundSave } from './discovery'
 import { loadConfig, saveConfig, type AppConfig, type WorldConfig } from './config'
@@ -26,7 +43,8 @@ import { scanFolder, type Scan } from './scanner'
 import { WorldStore, writeJsonAtomic } from './store'
 import { FOLDER_PREFIX, type Syncthing } from './syncthing'
 
-export type WorldStatus = 'setting-up' | 'up-to-date' | 'playing' | 'waiting-for-peer' | 'pending-update' | 'conflict' | 'error'
+export type WorldStatus =
+  'setting-up' | 'up-to-date' | 'playing' | 'waiting-for-peer' | 'pending-update' | 'conflict' | 'error'
 
 interface WorldState {
   /** Version ids the live folder currently corresponds to (the next capture's parents). */
@@ -53,7 +71,12 @@ const CLOCK_WARN_MS = 2 * 60_000
 /** "7 minutes ahead", "3 hours behind" for a clock offset (positive = behind). */
 export function describeClockOffset(offsetMs: number): string {
   const mins = Math.round(Math.abs(offsetMs) / 60_000)
-  const amount = mins < 120 ? `${mins} minute${mins === 1 ? '' : 's'}` : mins < 2 * 1440 ? `${Math.round(mins / 60)} hours` : `${Math.round(mins / 1440)} days`
+  const amount =
+    mins < 120
+      ? `${mins} minute${mins === 1 ? '' : 's'}`
+      : mins < 2 * 1440
+        ? `${Math.round(mins / 60)} hours`
+        : `${Math.round(mins / 1440)} days`
   return `${amount} ${offsetMs > 0 ? 'behind' : 'ahead'}`
 }
 
@@ -182,7 +205,12 @@ export class Engine extends EventEmitter {
     return join(this.deps.dataDir, 'journal', `${worldId}.json`)
   }
   private backupDir(worldId: string, reason: string): string {
-    return join(this.deps.dataDir, 'backups', worldId, `${new Date(this.now()).toISOString().replace(/[:.]/g, '-')}-${reason}`)
+    return join(
+      this.deps.dataDir,
+      'backups',
+      worldId,
+      `${new Date(this.now()).toISOString().replace(/[:.]/g, '-')}-${reason}`,
+    )
   }
 
   private async persistConfig(): Promise<void> {
@@ -216,7 +244,15 @@ export class Engine extends EventEmitter {
       lastCaptureAt: 0,
       ...st,
     })
-    this.runtimes.set(w.id, { status: 'setting-up', detail: '', warnings: [], resolution: null, pendingUpdate: false, overruled: null, notified: new Set() })
+    this.runtimes.set(w.id, {
+      status: 'setting-up',
+      detail: '',
+      warnings: [],
+      resolution: null,
+      pendingUpdate: false,
+      overruled: null,
+      notified: new Set(),
+    })
   }
 
   private async persistState(worldId: string): Promise<void> {
@@ -310,8 +346,14 @@ export class Engine extends EventEmitter {
       this.housekeptAt.set(w.id, now)
       try {
         const freed = (await this.clearOldVersions(w)) + (await this.trimBackups(w))
-        if (freed) this.deps.log(`world ${w.name}: cleared ${(freed / 1024 ** 2).toFixed(1)} MB of old versions and backups`)
-        this.storage.set(w.id, (await dirSize(this.stagingDir(w.id))) + (await dirSize(join(this.deps.dataDir, 'backups', w.id))))
+        if (freed)
+          this.deps.log(
+            `world ${w.name}: cleared ${(freed / 1024 ** 2).toFixed(1)} MB of old versions and backups`,
+          )
+        this.storage.set(
+          w.id,
+          (await dirSize(this.stagingDir(w.id))) + (await dirSize(join(this.deps.dataDir, 'backups', w.id))),
+        )
       } catch (err) {
         this.deps.log(`world ${w.name}: clean-up failed: ${String(err)}`)
       }
@@ -372,7 +414,9 @@ export class Engine extends EventEmitter {
   private async syncWorldFolder(w: WorldConfig): Promise<void> {
     const st = this.deps.syncthing
     if (!st?.running) return
-    const devices = this.cfg.peers.filter((p) => !p.removed && w.sharedWith.includes(p.deviceId)).map((p) => p.syncthingId)
+    const devices = this.cfg.peers
+      .filter((p) => !p.removed && w.sharedWith.includes(p.deviceId))
+      .map((p) => p.syncthingId)
     await st.ensureFolder(w.id, w.name, this.stagingDir(w.id), devices)
   }
 
@@ -403,9 +447,19 @@ export class Engine extends EventEmitter {
       const prev = this.uploads.get(w.id) ?? new Map()
       const next = new Map<string, { needBytes: number; peakBytes: number }>()
       for (const p of this.cfg.peers) {
-        if (p.removed || !w.sharedWith.includes(p.deviceId) || !this.connections[p.syncthingId] || !st?.running) continue
+        if (
+          p.removed ||
+          !w.sharedWith.includes(p.deviceId) ||
+          !this.connections[p.syncthingId] ||
+          !st?.running
+        )
+          continue
         const needBytes = await st.needBytes(w.id, p.syncthingId).catch(() => 0)
-        if (needBytes > 0) next.set(p.deviceId, { needBytes, peakBytes: Math.max(needBytes, prev.get(p.deviceId)?.peakBytes ?? 0) })
+        if (needBytes > 0)
+          next.set(p.deviceId, {
+            needBytes,
+            peakBytes: Math.max(needBytes, prev.get(p.deviceId)?.peakBytes ?? 0),
+          })
       }
       this.uploads.set(w.id, next)
     }
@@ -445,7 +499,9 @@ export class Engine extends EventEmitter {
       this.pendingFolders = []
       for (const offer of offers) {
         const worldId = offer.folderId.slice(FOLDER_PREFIX.length)
-        const trustedOfferers = this.cfg.peers.filter((p) => !p.removed && offer.offeredBy.includes(p.syncthingId))
+        const trustedOfferers = this.cfg.peers.filter(
+          (p) => !p.removed && offer.offeredBy.includes(p.syncthingId),
+        )
         if (trustedOfferers.length === 0) continue
         const existing = this.cfg.worlds.find((w) => w.id === worldId)
         if (existing) {
@@ -470,7 +526,13 @@ export class Engine extends EventEmitter {
   // ---- per-world tick ------------------------------------------------------
 
   /** Seconds left at a smoothed recent speed, or null when there's nothing to go on. */
-  private estimate(rt: Runtime, contentId: string, haveBytes: number, totalBytes: number, moving: boolean): number | null {
+  private estimate(
+    rt: Runtime,
+    contentId: string,
+    haveBytes: number,
+    totalBytes: number,
+    moving: boolean,
+  ): number | null {
     const now = this.now()
     const prev = rt.downloadSample
     let rate = 0
@@ -529,7 +591,12 @@ export class Engine extends EventEmitter {
           st.playing = true
           st.sessionBasis = [...st.basis]
           if (rt.pendingUpdate) {
-            this.notifyOnce(w.id, `launch-race-${now}`, w.name, 'The game started before the latest shared save was applied. Quit to the desktop to receive it.')
+            this.notifyOnce(
+              w.id,
+              `launch-race-${now}`,
+              w.name,
+              'The game started before the latest shared save was applied. Quit to the desktop to receive it.',
+            )
           }
         }
         this.setStatus(w.id, 'playing', rt.pendingUpdate ? 'An update is queued for when you quit.' : '')
@@ -598,7 +665,10 @@ export class Engine extends EventEmitter {
         // Checked now, not earlier: what counts is the clock the saves were just written with.
         const clockOffsetMs = await this.checkClock()
         if (clockOffsetMs !== null && Math.abs(clockOffsetMs) > CLOCK_WARN_MS) {
-          this.deps.notify(w.name, `Your PC's clock is ${describeClockOffset(clockOffsetMs)}. This save's time was corrected, but fix the clock in Windows: Settings › Time & language › Date & time › Sync now.`)
+          this.deps.notify(
+            w.name,
+            `Your PC's clock is ${describeClockOffset(clockOffsetMs)}. This save's time was corrected, but fix the clock in Windows: Settings › Time & language › Date & time › Sync now.`,
+          )
         }
         const ev = await this.emitEvent(store, {
           kind: 'capture',
@@ -638,10 +708,17 @@ export class Engine extends EventEmitter {
 
   /** Tells this PC's user when their choice lost to a friend's made without knowing of it. */
   private noteOverruled(w: WorldConfig, st: WorldState, rt: Runtime, events: SyncEvent[]): void {
-    const mine = overruledDecisions(events).filter((o) => o.decision.deviceId === this.cfg.identity.deviceId && o.decision.basis === 'user')
+    const mine = overruledDecisions(events).filter(
+      (o) => o.decision.deviceId === this.cfg.identity.deviceId && o.decision.basis === 'user',
+    )
     rt.overruled = mine.filter((o) => !st.dismissedOverrules.includes(o.decision.id)).at(-1) ?? null
     if (rt.overruled) {
-      this.notifyOnce(w.id, `overruled-${rt.overruled.decision.id}`, w.name, `${rt.overruled.by.deviceName} picked a different save at about the same time as you. Everyone continues from theirs; yours stays in history.`)
+      this.notifyOnce(
+        w.id,
+        `overruled-${rt.overruled.decision.id}`,
+        w.name,
+        `${rt.overruled.by.deviceName} picked a different save at about the same time as you. Everyone continues from theirs; yours stays in history.`,
+      )
     }
   }
 
@@ -660,24 +737,53 @@ export class Engine extends EventEmitter {
     return false
   }
 
-  private async reconcile(w: WorldConfig, st: WorldState, rt: Runtime, store: WorldStore, res: Resolution, events: SyncEvent[]): Promise<void> {
+  private async reconcile(
+    w: WorldConfig,
+    st: WorldState,
+    rt: Runtime,
+    store: WorldStore,
+    res: Resolution,
+    events: SyncEvent[],
+  ): Promise<void> {
     if (res.state === 'empty') {
-      this.setStatus(w.id, 'up-to-date', w.mode === 'receive' && !st.initialized ? 'Waiting for a shared save from a friend.' : 'No shared saves yet.')
+      this.setStatus(
+        w.id,
+        'up-to-date',
+        w.mode === 'receive' && !st.initialized
+          ? 'Waiting for a shared save from a friend.'
+          : 'No shared saves yet.',
+      )
       return
     }
     if (res.state === 'conflict') {
       rt.pendingUpdate = false
       this.setStatus(w.id, 'conflict', `${res.candidates.length} competing versions need a choice.`)
-      this.notifyOnce(w.id, `conflict-${res.headIds.join(',')}`, `${w.name}: choose a version`, 'Friends continued this save separately. Open SaveRelay to pick which continuation to keep. Both are preserved.')
+      this.notifyOnce(
+        w.id,
+        `conflict-${res.headIds.join(',')}`,
+        `${w.name}: choose a version`,
+        'Friends continued this save separately. Open SaveRelay to pick which continuation to keep. Both are preserved.',
+      )
       return
     }
 
     const accepted = res.accepted
     if (res.state === 'auto-resolved') {
       const key = res.headIds.join(',')
-      const alreadyDecided = events.some((e) => e.kind === 'decision' && e.deviceId === this.cfg.identity.deviceId && [...e.candidates].sort().join(',') === key)
+      const alreadyDecided = events.some(
+        (e) =>
+          e.kind === 'decision' &&
+          e.deviceId === this.cfg.identity.deviceId &&
+          [...e.candidates].sort().join(',') === key,
+      )
       if (!alreadyDecided && !st.decided.includes(key)) {
-        await this.emitEvent(store, { kind: 'decision', candidates: res.headIds, selected: accepted.versionIds[0], basis: res.policy.policy, seen: latestDecisions(events) })
+        await this.emitEvent(store, {
+          kind: 'decision',
+          candidates: res.headIds,
+          selected: accepted.versionIds[0],
+          basis: res.policy.policy,
+          seen: latestDecisions(events),
+        })
         st.decided = [...st.decided.slice(-50), key]
       }
     }
@@ -694,10 +800,16 @@ export class Engine extends EventEmitter {
     const missing: FileEntry[] = []
     for (const f of accepted.files) if (!(await store.hasObject(f.sha256, f.size))) missing.push(f)
     if (missing.length) {
-      const friendOnline = this.cfg.peers.some((p) => !p.removed && w.sharedWith.includes(p.deviceId) && this.connections[p.syncthingId])
+      const friendOnline = this.cfg.peers.some(
+        (p) => !p.removed && w.sharedWith.includes(p.deviceId) && this.connections[p.syncthingId],
+      )
       const totalBytes = accepted.files.reduce((n, f) => n + f.size, 0)
       const haveBytes = totalBytes - missing.reduce((n, f) => n + f.size, 0)
-      this.setStatus(w.id, 'waiting-for-peer', friendOnline ? 'Downloading the latest save.' : 'Paused until a friend is online.')
+      this.setStatus(
+        w.id,
+        'waiting-for-peer',
+        friendOnline ? 'Downloading the latest save.' : 'Paused until a friend is online.',
+      )
       rt.download = {
         haveBytes,
         totalBytes,
@@ -726,8 +838,14 @@ export class Engine extends EventEmitter {
     st.initialized = true
     st.lastAppliedAt = this.now()
     rt.pendingUpdate = false
-    await this.emitEvent(store, { kind: 'applied', contentId: accepted.contentId, versionIds: accepted.versionIds })
-    this.deps.log(`world ${w.name}: applied ${accepted.contentId.slice(0, 12)} from ${accepted.deviceNames.join(', ')}`)
+    await this.emitEvent(store, {
+      kind: 'applied',
+      contentId: accepted.contentId,
+      versionIds: accepted.versionIds,
+    })
+    this.deps.log(
+      `world ${w.name}: applied ${accepted.contentId.slice(0, 12)} from ${accepted.deviceNames.join(', ')}`,
+    )
     this.setStatus(w.id, 'up-to-date')
   }
 
@@ -749,7 +867,8 @@ export class Engine extends EventEmitter {
     this.cfg.deviceName = trimmed
     this.cfg.nameChosen = true
     await this.persistConfig()
-    if (this.deps.syncthing?.running) await this.deps.syncthing.setOwnName(this.invite()).catch(() => undefined)
+    if (this.deps.syncthing?.running)
+      await this.deps.syncthing.setOwnName(this.invite()).catch(() => undefined)
   }
 
   /**
@@ -766,7 +885,12 @@ export class Engine extends EventEmitter {
       const invite = decodeInvite(d.name)
       // The invite must belong to the PC that's actually connecting, or anyone could pose as anyone.
       if (invite && invite.syncthingId === d.deviceId && invite.deviceId !== this.cfg.identity.deviceId) {
-        this.friendRequests.push({ syncthingId: d.deviceId, deviceId: invite.deviceId, name: invite.name, code: d.name })
+        this.friendRequests.push({
+          syncthingId: d.deviceId,
+          deviceId: invite.deviceId,
+          name: invite.name,
+          code: d.name,
+        })
       } else this.pendingDevices.push(d)
     }
   }
@@ -798,21 +922,32 @@ export class Engine extends EventEmitter {
 
   /** Nothing would be interrupted by a restart: no game open or settling, no save being applied, nobody downloading from us. */
   safeToRestart(): boolean {
-    const busy = this.cfg.worlds.some((w) => this.states.get(w.id)?.playing || ['playing', 'pending-update'].includes(this.runtimes.get(w.id)?.status ?? ''))
+    const busy = this.cfg.worlds.some(
+      (w) =>
+        this.states.get(w.id)?.playing ||
+        ['playing', 'pending-update'].includes(this.runtimes.get(w.id)?.status ?? ''),
+    )
     return !busy && this.uploadingTo().names.length === 0
   }
 
   async addPeer(code: string): Promise<string> {
     const invite = decodeInvite(code)
     if (!invite) throw new Error('That invite code is not valid.')
-    if (invite.deviceId === this.cfg.identity.deviceId) throw new Error('That is this device’s own invite code.')
+    if (invite.deviceId === this.cfg.identity.deviceId)
+      throw new Error('That is this device’s own invite code.')
     // Adding someone yourself always overrides an earlier ignore.
     this.cfg.ignoredRequests = this.cfg.ignoredRequests?.filter((id) => id !== invite.syncthingId)
     const existing = this.cfg.peers.find((p) => p.deviceId === invite.deviceId)
     if (existing) {
       Object.assign(existing, { name: invite.name, syncthingId: invite.syncthingId, removed: false })
     } else {
-      this.cfg.peers.push({ deviceId: invite.deviceId, name: invite.name, publicKey: invite.publicKey, syncthingId: invite.syncthingId, addedAt: this.now() })
+      this.cfg.peers.push({
+        deviceId: invite.deviceId,
+        name: invite.name,
+        publicKey: invite.publicKey,
+        syncthingId: invite.syncthingId,
+        addedAt: this.now(),
+      })
     }
     await this.deps.syncthing?.ensureDevice(invite.syncthingId, invite.name)
     await this.persistConfig()
@@ -840,11 +975,18 @@ export class Engine extends EventEmitter {
     for (const w of this.cfg.worlds) {
       if (w.id === ignoreWorldId) continue
       const other = await realpath(w.localPath).catch(() => w.localPath)
-      if (other === real || real.startsWith(other + '/') || real.startsWith(other + '\\') || other.startsWith(real + '/') || other.startsWith(real + '\\')) {
+      if (
+        other === real ||
+        real.startsWith(other + '/') ||
+        real.startsWith(other + '\\') ||
+        other.startsWith(real + '/') ||
+        other.startsWith(real + '\\')
+      ) {
         throw new Error(`That folder overlaps the shared save “${w.name}”.`)
       }
     }
-    if (real.startsWith(resolvePath(this.deps.dataDir))) throw new Error('Choose your game’s save folder, not SaveRelay’s own data folder.')
+    if (real.startsWith(resolvePath(this.deps.dataDir)))
+      throw new Error('Choose your game’s save folder, not SaveRelay’s own data folder.')
     return abs
   }
 
@@ -855,10 +997,14 @@ export class Engine extends EventEmitter {
       const abs = resolvePath(localPath)
       const real = await realpath(abs)
       if ((await lstat(abs)).isSymbolicLink() || real.toLowerCase() !== abs.toLowerCase()) {
-        warnings.push(`This folder is a link or junction to ${real}. Other tools writing there can conflict with sharing.`)
+        warnings.push(
+          `This folder is a link or junction to ${real}. Other tools writing there can conflict with sharing.`,
+        )
       }
       if (/[\\/](dropbox|onedrive[^\\/]*|google drive|icloud ?drive)[\\/]/i.test(real + '/')) {
-        warnings.push('This folder is inside a cloud-sync folder. Another sync tool may also write these saves.')
+        warnings.push(
+          'This folder is inside a cloud-sync folder. Another sync tool may also write these saves.',
+        )
       }
     } catch {
       /* missing folders are reported elsewhere */
@@ -866,10 +1012,20 @@ export class Engine extends EventEmitter {
     return warnings
   }
 
-  private cleanWorldInput(input: NewWorldInput): Omit<NewWorldInput, 'localPath' | 'mode'> & { mode: WorldConfig['mode'] } {
+  private cleanWorldInput(
+    input: NewWorldInput,
+  ): Omit<NewWorldInput, 'localPath' | 'mode'> & { mode: WorldConfig['mode'] } {
     const list = (v: unknown, max: number): string[] =>
-      Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string').map((s) => s.trim()).filter(Boolean).slice(0, max) : []
-    const name = String(input.name ?? '').trim().slice(0, 80)
+      Array.isArray(v)
+        ? v
+            .filter((s): s is string => typeof s === 'string')
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, max)
+        : []
+    const name = String(input.name ?? '')
+      .trim()
+      .slice(0, 80)
     if (!name) throw new Error('Give the save a name.')
     const include = list(input.include, 20)
     for (const g of [...include, ...list(input.exclude, 20)]) globToRegExp(g)
@@ -879,7 +1035,9 @@ export class Engine extends EventEmitter {
       processNames: list(input.processNames, 10),
       include: include.length ? include : ['**/*'],
       exclude: list(input.exclude, 20),
-      sharedWith: list(input.sharedWith, 50).filter((id) => this.cfg.peers.some((p) => p.deviceId === id && !p.removed)),
+      sharedWith: list(input.sharedWith, 50).filter((id) =>
+        this.cfg.peers.some((p) => p.deviceId === id && !p.removed),
+      ),
       mode: input.mode === 'receive' ? 'receive' : 'contribute',
     }
   }
@@ -889,7 +1047,13 @@ export class Engine extends EventEmitter {
     const localPath = await this.validateLocalFolder(input.localPath)
     const w: WorldConfig = { id: randomUUID(), ...clean, mode: 'contribute', localPath, addedAt: this.now() }
     const store = new WorldStore(this.stagingDir(w.id), w.id)
-    await store.init({ worldId: w.id, name: w.name, gameId: w.gameId, createdBy: this.cfg.deviceName, createdAt: this.now() })
+    await store.init({
+      worldId: w.id,
+      name: w.name,
+      gameId: w.gameId,
+      createdBy: this.cfg.deviceName,
+      createdAt: this.now(),
+    })
     this.cfg.worlds.push(w)
     await this.openWorld(w)
     await this.persistConfig()
@@ -915,10 +1079,19 @@ export class Engine extends EventEmitter {
     return w
   }
 
-  async updateWorld(worldId: string, patch: Partial<Pick<NewWorldInput, 'name' | 'processNames' | 'include' | 'exclude' | 'sharedWith'>>): Promise<void> {
+  async updateWorld(
+    worldId: string,
+    patch: Partial<Pick<NewWorldInput, 'name' | 'processNames' | 'include' | 'exclude' | 'sharedWith'>>,
+  ): Promise<void> {
     const w = this.world(worldId)
     const clean = this.cleanWorldInput({ ...w, ...patch })
-    Object.assign(w, { name: clean.name, processNames: clean.processNames, include: clean.include, exclude: clean.exclude, sharedWith: clean.sharedWith })
+    Object.assign(w, {
+      name: clean.name,
+      processNames: clean.processNames,
+      include: clean.include,
+      exclude: clean.exclude,
+      sharedWith: clean.sharedWith,
+    })
     await this.persistConfig()
     await this.syncWorldFolder(w)
   }
@@ -946,17 +1119,28 @@ export class Engine extends EventEmitter {
     if (policy === 'preferred-device' && !preferredDeviceId) throw new Error('Pick the preferred device.')
     this.world(worldId)
     const keepVersions = await this.currentKeep(worldId)
-    await this.emitEvent(this.stores.get(worldId)!, { kind: 'policy', policy, preferredDeviceId: policy === 'preferred-device' ? preferredDeviceId : undefined, keepVersions })
+    await this.emitEvent(this.stores.get(worldId)!, {
+      kind: 'policy',
+      policy,
+      preferredDeviceId: policy === 'preferred-device' ? preferredDeviceId : undefined,
+      keepVersions,
+    })
     void this.tick()
   }
 
   /** Sets how many versions keep their files, for everyone sharing this save. 0 keeps all. */
   async setKeepVersions(worldId: string, keepVersions: number): Promise<void> {
-    if (!Number.isInteger(keepVersions) || keepVersions < 0 || keepVersions > MAX_KEEP_VERSIONS) throw new Error(`Keep between 1 and ${MAX_KEEP_VERSIONS} versions, or every version.`)
+    if (!Number.isInteger(keepVersions) || keepVersions < 0 || keepVersions > MAX_KEEP_VERSIONS)
+      throw new Error(`Keep between 1 and ${MAX_KEEP_VERSIONS} versions, or every version.`)
     this.world(worldId)
     const store = this.stores.get(worldId)!
     const current = currentPolicy((await store.loadEvents(this.keyMap())).events)
-    await this.emitEvent(store, { kind: 'policy', policy: current.policy, preferredDeviceId: current.preferredDeviceId, keepVersions })
+    await this.emitEvent(store, {
+      kind: 'policy',
+      policy: current.policy,
+      preferredDeviceId: current.preferredDeviceId,
+      keepVersions,
+    })
     this.housekeptAt.delete(worldId)
     void this.tick()
   }
@@ -974,7 +1158,13 @@ export class Engine extends EventEmitter {
     if (!chosen) throw new Error('Unknown candidate')
     const store = this.stores.get(worldId)!
     const { events } = await store.loadEvents(this.keyMap())
-    await this.emitEvent(store, { kind: 'decision', candidates: res.headIds, selected: chosen.versionIds[0], basis: 'user', seen: latestDecisions(events) })
+    await this.emitEvent(store, {
+      kind: 'decision',
+      candidates: res.headIds,
+      selected: chosen.versionIds[0],
+      basis: 'user',
+      seen: latestDecisions(events),
+    })
     void this.tick()
   }
 
@@ -983,23 +1173,41 @@ export class Engine extends EventEmitter {
     this.world(worldId)
     const store = this.stores.get(worldId)!
     const { events } = await store.loadEvents(this.keyMap())
-    const source = events.filter(isVersion).filter((e) => e.contentId === contentId).at(-1)
+    const source = events
+      .filter(isVersion)
+      .filter((e) => e.contentId === contentId)
+      .at(-1)
     if (!source) throw new Error('Unknown version')
     const res = resolve(events)
     const parents = res.state === 'conflict' ? res.headIds : 'accepted' in res ? res.accepted.versionIds : []
-    await this.emitEvent(store, { kind: 'restore', contentId, files: source.files, parents, restoredFrom: source.id, savedClockOffsetMs: fileClockOffset(source) ?? undefined })
+    await this.emitEvent(store, {
+      kind: 'restore',
+      contentId,
+      files: source.files,
+      parents,
+      restoredFrom: source.id,
+      savedClockOffsetMs: fileClockOffset(source) ?? undefined,
+    })
     void this.tick()
   }
 
   // ---- read models ---------------------------------------------------------
 
-  async history(worldId: string): Promise<{ groups: (ContentGroup & { accepted: boolean; live: boolean })[]; decisions: unknown[]; graph: Graph }> {
+  async history(worldId: string): Promise<{
+    groups: (ContentGroup & { accepted: boolean; live: boolean })[]
+    decisions: unknown[]
+    graph: Graph
+  }> {
     this.world(worldId)
     const st = this.states.get(worldId)!
     const { events } = await this.stores.get(worldId)!.loadEvents(this.keyMap())
     const res = resolve(events)
     const acceptedId = 'accepted' in res ? res.accepted.contentId : null
-    const groups = buildHistory(events).map((g) => ({ ...g, accepted: g.contentId === acceptedId, live: g.contentId === st.liveContentId }))
+    const groups = buildHistory(events).map((g) => ({
+      ...g,
+      accepted: g.contentId === acceptedId,
+      live: g.contentId === st.liveContentId,
+    }))
     const decisions = events
       .filter((e) => e.kind === 'decision' || e.kind === 'policy')
       .sort((a, b) => b.at - a.at)
@@ -1011,7 +1219,12 @@ export class Engine extends EventEmitter {
   async discover(): Promise<(FoundSave & { added: boolean })[]> {
     const found = await findSaves(GAMES, { documents: this.deps.documentsDir, ...this.deps.places })
     return found
-      .map((f) => ({ ...f, added: this.cfg.worlds.some((w) => resolvePath(w.localPath).toLowerCase() === resolvePath(f.path).toLowerCase()) }))
+      .map((f) => ({
+        ...f,
+        added: this.cfg.worlds.some(
+          (w) => resolvePath(w.localPath).toLowerCase() === resolvePath(f.path).toLowerCase(),
+        ),
+      }))
       .sort((a, b) => b.lastPlayedAt - a.lastPlayedAt)
   }
 
@@ -1028,21 +1241,41 @@ export class Engine extends EventEmitter {
       },
       transport: { ok: !this.transportError, error: this.transportError },
       /** Set when this PC's clock is far enough off to warn about. */
-      clockWarning: this.clock && Math.abs(this.clock.offsetMs) > CLOCK_WARN_MS ? describeClockOffset(this.clock.offsetMs) : null,
+      clockWarning:
+        this.clock && Math.abs(this.clock.offsetMs) > CLOCK_WARN_MS
+          ? describeClockOffset(this.clock.offsetMs)
+          : null,
       peers: this.cfg.peers
         .filter((p) => !p.removed)
         .map((p) => {
           const connected = !!this.connections[p.syncthingId]
-          return { deviceId: p.deviceId, name: p.name, connected, lastSeenAt: connected ? this.now() : (this.lastSeen[p.syncthingId] ?? 0), addedAt: p.addedAt }
+          return {
+            deviceId: p.deviceId,
+            name: p.name,
+            connected,
+            lastSeenAt: connected ? this.now() : (this.lastSeen[p.syncthingId] ?? 0),
+            addedAt: p.addedAt,
+          }
         }),
       pendingDevices: this.pendingDevices,
-      friendRequests: this.friendRequests.map(({ syncthingId, deviceId, name }) => ({ syncthingId, deviceId, name })),
+      friendRequests: this.friendRequests.map(({ syncthingId, deviceId, name }) => ({
+        syncthingId,
+        deviceId,
+        name,
+      })),
       invitations: this.pendingFolders.map((f) => ({
         folderId: f.folderId,
         label: f.label,
         offeredBy: f.offeredBy.map((id) => this.cfg.peers.find((p) => p.deviceId === id)?.name ?? id),
       })),
-      games: GAMES.map((g) => ({ id: g.id, name: g.name, processNames: g.processNames, include: g.include, exclude: g.exclude, notes: g.notes })),
+      games: GAMES.map((g) => ({
+        id: g.id,
+        name: g.name,
+        processNames: g.processNames,
+        include: g.include,
+        exclude: g.exclude,
+        notes: g.notes,
+      })),
       worlds: this.cfg.worlds.map((w) => {
         const rt = this.runtimes.get(w.id)
         const st = this.states.get(w.id)
@@ -1059,14 +1292,28 @@ export class Engine extends EventEmitter {
           download: rt?.download
             ? {
                 ...rt.download,
-                fromNames: rt.download.fromDeviceIds.map((id) => this.cfg.peers.find((p) => p.deviceId === id)?.name ?? 'a friend'),
-                fromLastSeenAt: Math.max(0, ...rt.download.fromDeviceIds.map((id) => this.lastSeen[this.cfg.peers.find((p) => p.deviceId === id)?.syncthingId ?? ''] ?? 0)),
+                fromNames: rt.download.fromDeviceIds.map(
+                  (id) => this.cfg.peers.find((p) => p.deviceId === id)?.name ?? 'a friend',
+                ),
+                fromLastSeenAt: Math.max(
+                  0,
+                  ...rt.download.fromDeviceIds.map(
+                    (id) =>
+                      this.lastSeen[this.cfg.peers.find((p) => p.deviceId === id)?.syncthingId ?? ''] ?? 0,
+                  ),
+                ),
               }
             : null,
           conflict: res?.state === 'conflict' ? candidates : null,
           autoNote: res?.state === 'auto-resolved' || res?.state === 'conflict' ? (res.note ?? null) : null,
           uploading: this.uploading(w.id).map(({ name, percent }) => ({ name, percent })),
-          overruled: rt?.overruled ? { decisionId: rt.overruled.decision.id, at: rt.overruled.decision.at, byName: rt.overruled.by.deviceName } : null,
+          overruled: rt?.overruled
+            ? {
+                decisionId: rt.overruled.decision.id,
+                at: rt.overruled.decision.at,
+                byName: rt.overruled.by.deviceName,
+              }
+            : null,
           acceptedContentId: res && 'accepted' in res ? res.accepted.contentId : null,
           liveContentId: st?.liveContentId ?? null,
           lastAppliedAt: st?.lastAppliedAt ?? 0,
@@ -1081,11 +1328,25 @@ export class Engine extends EventEmitter {
     const worlds: Record<string, unknown> = {}
     for (const w of this.cfg.worlds) {
       const { events, rejected } = await this.stores.get(w.id)!.loadEvents(this.keyMap())
-      worlds[w.id] = { state: this.states.get(w.id), runtime: { ...this.runtimes.get(w.id), notified: undefined }, events: events.length, rejected, resolution: resolve(events) }
+      worlds[w.id] = {
+        state: this.states.get(w.id),
+        runtime: { ...this.runtimes.get(w.id), notified: undefined },
+        events: events.length,
+        rejected,
+        resolution: resolve(events),
+      }
     }
-    return { generatedAt: new Date(this.now()).toISOString(), platform: process.platform, deviceId: identity.deviceId, config: safe, transportError: this.transportError, worlds }
+    return {
+      generatedAt: new Date(this.now()).toISOString(),
+      platform: process.platform,
+      deviceId: identity.deviceId,
+      config: safe,
+      transportError: this.transportError,
+      worlds,
+    }
   }
 
-  /** Backs up the live folder on demand (used before risky user actions). */}
+  /** Backs up the live folder on demand (used before risky user actions). */
+}
 
 export type EngineSnapshot = ReturnType<Engine['snapshot']>

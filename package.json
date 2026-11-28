@@ -15,6 +15,8 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && svelte-check --tsconfig ./tsconfig.web.json --fail-on-warnings",
+    "format": "prettier --write src test scripts electron.vite.config.ts",
+    "format:check": "prettier --check src test scripts electron.vite.config.ts",
     "test": "vitest run",
     "fetch:syncthing": "node scripts/fetch-syncthing.mjs",
     "dist:win": "npm run build && electron-builder --win --x64 --publish never"
@@ -30,11 +32,22 @@
     "electron": "45.5.0",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
+    "prettier": "3.10.1",
+    "prettier-plugin-svelte": "4.1.1",
     "rcedit": "5.0.2",
     "svelte": "5.59.2",
     "svelte-check": "4.7.8",
     "typescript": "6.0.3",
     "vite": "8.3.8",
     "vitest": "5.1.2"
+  },
+  "prettier": {
+    "semi": false,
+    "singleQuote": true,
+    "printWidth": 110,
+    "trailingComma": "all",
+    "plugins": [
+      "prettier-plugin-svelte"
+    ]
   }
 }

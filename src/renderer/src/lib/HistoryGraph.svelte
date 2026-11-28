@@ -7,7 +7,13 @@
     online,
     limit,
     onrestore,
-  }: { graph: Graph; me: string; online: (deviceId: string) => boolean; limit: number; onrestore: (n: GraphNode) => void } = $props()
+  }: {
+    graph: Graph
+    me: string
+    online: (deviceId: string) => boolean
+    limit: number
+    onrestore: (n: GraphNode) => void
+  } = $props()
 
   const ROW = 60
   const LANE = 28
@@ -17,7 +23,8 @@
   const rows = $derived(graph.nodes.slice(0, limit))
   const byId = $derived(new Map(graph.nodes.map((n) => [n.id, n])))
   /** A restore of the version right below it is already joined by the solid line; only a jump back further needs the dashed one. */
-  const jumpsBack = (n: GraphNode): boolean => !!n.restoredFrom && n.restoredFrom !== n.parentId && byId.has(n.restoredFrom)
+  const jumpsBack = (n: GraphNode): boolean =>
+    !!n.restoredFrom && n.restoredFrom !== n.parentId && byId.has(n.restoredFrom)
   const hasRestore = $derived(rows.some(jumpsBack))
   const restoreLane = $derived(graph.lanes)
   const width = $derived(LANE * (graph.lanes + (hasRestore ? 1 : 0)) + 8)
@@ -36,7 +43,8 @@
     if (n.kind === 'restore') {
       const from = n.restoredFrom ? byId.get(n.restoredFrom) : undefined
       if (!from) return `${who} restored an older save`
-      const owner = from.deviceId === n.deviceId ? (who === 'You' ? 'your' : 'their') : `${name(from.deviceId)}'s`
+      const owner =
+        from.deviceId === n.deviceId ? (who === 'You' ? 'your' : 'their') : `${name(from.deviceId)}'s`
       return `${who} restored ${owner} save from ${when(from.savedAt)}`
     }
     if (!n.parentId) return n.main ? `${who} started sharing` : `${who} shared their own save`
@@ -69,7 +77,7 @@
 </script>
 
 <div class="graph" style="--row: {ROW}px">
-  <svg width={width} height={rows.length * ROW} aria-hidden="true">
+  <svg {width} height={rows.length * ROW} aria-hidden="true">
     <defs>
       <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
         <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--ok)" />
@@ -111,22 +119,81 @@
   </ol>
 </div>
 
-
 <style>
-  .graph { display: flex; gap: 12px; }
-  svg { flex-shrink: 0; overflow: hidden; }
-  .line { fill: none; stroke: var(--faint); stroke-width: 2; }
-  .line.main { stroke: var(--ember); }
-  .restore { fill: none; stroke: var(--ok); stroke-width: 2; stroke-dasharray: 5 4; }
-  .dot circle { fill: var(--panel); stroke: var(--faint); stroke-width: 2; }
-  .dot text { fill: var(--muted); font-size: 11px; font-weight: 700; text-anchor: middle; }
-  .dot.main circle { fill: var(--ember); stroke: none; }
-  .dot.main text { fill: #1b0f08; }
-  .dot .ring { fill: none !important; stroke: var(--ember) !important; stroke-width: 2; }
-  ol { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; }
-  li { height: var(--row); display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--panel-2); }
-  li:last-child { border-bottom: none; }
-  .tight-row { gap: 8px; }
-  .faint-text { color: var(--muted); }
-  .latest { font-size: 12px; font-weight: 600; color: #1b0f08; background: var(--ember); padding: 1px 8px; border-radius: 999px; }
+  .graph {
+    display: flex;
+    gap: 12px;
+  }
+  svg {
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .line {
+    fill: none;
+    stroke: var(--faint);
+    stroke-width: 2;
+  }
+  .line.main {
+    stroke: var(--ember);
+  }
+  .restore {
+    fill: none;
+    stroke: var(--ok);
+    stroke-width: 2;
+    stroke-dasharray: 5 4;
+  }
+  .dot circle {
+    fill: var(--panel);
+    stroke: var(--faint);
+    stroke-width: 2;
+  }
+  .dot text {
+    fill: var(--muted);
+    font-size: 11px;
+    font-weight: 700;
+    text-anchor: middle;
+  }
+  .dot.main circle {
+    fill: var(--ember);
+    stroke: none;
+  }
+  .dot.main text {
+    fill: #1b0f08;
+  }
+  .dot .ring {
+    fill: none !important;
+    stroke: var(--ember) !important;
+    stroke-width: 2;
+  }
+  ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    flex: 1;
+    min-width: 0;
+  }
+  li {
+    height: var(--row);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid var(--panel-2);
+  }
+  li:last-child {
+    border-bottom: none;
+  }
+  .tight-row {
+    gap: 8px;
+  }
+  .faint-text {
+    color: var(--muted);
+  }
+  .latest {
+    font-size: 12px;
+    font-weight: 600;
+    color: #1b0f08;
+    background: var(--ember);
+    padding: 1px 8px;
+    border-radius: 999px;
+  }
 </style>

@@ -12,7 +12,11 @@ export interface Identity {
 export function newIdentity(): Identity {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
   const pub = publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
-  return { deviceId: deviceIdFromPublicKey(pub), publicKey: pub, privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() }
+  return {
+    deviceId: deviceIdFromPublicKey(pub),
+    publicKey: pub,
+    privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  }
 }
 
 export function deviceIdFromPublicKey(publicKey: string): string {
@@ -20,7 +24,9 @@ export function deviceIdFromPublicKey(publicKey: string): string {
 }
 
 export function signEvent<E extends SyncEvent>(event: E, identity: Identity): E & { sig: string } {
-  const sig = sign(null, Buffer.from(canonicalJson(event)), createPrivateKey(identity.privateKey)).toString('base64')
+  const sig = sign(null, Buffer.from(canonicalJson(event)), createPrivateKey(identity.privateKey)).toString(
+    'base64',
+  )
   return { ...event, sig }
 }
 

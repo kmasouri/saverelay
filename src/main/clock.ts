@@ -7,7 +7,10 @@ const TIME_URL = 'https://github.com'
  * Milliseconds to add to this PC's clock to get real time, or null when the check
  * fails (offline, blocked, no Date header).
  */
-export async function measureClockOffset(fetchImpl: typeof fetch = fetch, now: () => number = Date.now): Promise<number | null> {
+export async function measureClockOffset(
+  fetchImpl: typeof fetch = fetch,
+  now: () => number = Date.now,
+): Promise<number | null> {
   try {
     const sent = now()
     const res = await fetchImpl(TIME_URL, { method: 'HEAD', signal: AbortSignal.timeout(5_000) })

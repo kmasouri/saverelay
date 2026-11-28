@@ -1,5 +1,18 @@
 <script lang="ts">
-  import { bytes, call, downloadLine, exact, POLICY_LABEL, splitList, when, type AppState, type Graph, type GraphNode, type Policy, type World } from '../lib/api'
+  import {
+    bytes,
+    call,
+    downloadLine,
+    exact,
+    POLICY_LABEL,
+    splitList,
+    when,
+    type AppState,
+    type Graph,
+    type GraphNode,
+    type Policy,
+    type World,
+  } from '../lib/api'
   import HistoryGraph from '../lib/HistoryGraph.svelte'
   import StatusBadge from '../lib/StatusBadge.svelte'
 
@@ -23,14 +36,17 @@
   })
 
   // Versions past the group's limit have no files left; the list stops there.
-  const shown = $derived(graph ? (graph.keepVersions ? Math.min(graph.keepVersions, graph.nodes.length) : graph.nodes.length) : 0)
+  const shown = $derived(
+    graph ? (graph.keepVersions ? Math.min(graph.keepVersions, graph.nodes.length) : graph.nodes.length) : 0,
+  )
   const anyCleared = $derived(!!graph?.nodes.some((n) => n.cleared))
 
   const gameName = $derived(ui.games.find((g) => g.id === world.gameId)?.name ?? 'Other game')
   const online = (id: string): boolean => !!ui.peers.find((p) => p.deviceId === id)?.connected
 
   async function setPolicy(policy: Policy, preferred?: string): Promise<void> {
-    if (policy === 'preferred-device' && !preferred) preferred = world.policy.preferredDeviceId ?? ui.device.deviceId
+    if (policy === 'preferred-device' && !preferred)
+      preferred = world.policy.preferredDeviceId ?? ui.device.deviceId
     await act(() => call('setPolicy', world.id, policy, preferred), 'Rule updated for everyone')
   }
 
@@ -38,7 +54,10 @@
 
   async function setKeepCount(n: number): Promise<void> {
     if (n === world.policy.keepVersions) return
-    await act(() => call('setKeepVersions', world.id, n), n ? `Keeping the last ${n} versions` : 'Keeping every version')
+    await act(
+      () => call('setKeepVersions', world.id, n),
+      n ? `Keeping the last ${n} versions` : 'Keeping every version',
+    )
   }
 
   /** Saves a typed limit; anything that isn't a whole number from 1 to 1000 snaps back. */
@@ -52,13 +71,22 @@
   }
 
   async function restore(n: GraphNode): Promise<void> {
-    const ok = confirm(`Bring back the save from ${exact(n.savedAt)}?\n\nIt becomes the latest save for everyone. Nothing is deleted: the current save stays in history.`)
-    if (ok) await act(() => call('restore', world.id, n.contentId), 'Done. Friends get it once their game is closed.')
+    const ok = confirm(
+      `Bring back the save from ${exact(n.savedAt)}?\n\nIt becomes the latest save for everyone. Nothing is deleted: the current save stays in history.`,
+    )
+    if (ok)
+      await act(
+        () => call('restore', world.id, n.contentId),
+        'Done. Friends get it once their game is closed.',
+      )
   }
 
   async function toggleShare(deviceId: string, on: boolean): Promise<void> {
     const sharedWith = on ? [...world.sharedWith, deviceId] : world.sharedWith.filter((id) => id !== deviceId)
-    await act(() => call('updateWorld', world.id, { sharedWith }), on ? 'Sharing enabled' : 'Sharing stopped for that friend')
+    await act(
+      () => call('updateWorld', world.id, { sharedWith }),
+      on ? 'Sharing enabled' : 'Sharing stopped for that friend',
+    )
   }
 
   function startEdit(): void {
@@ -69,13 +97,24 @@
   }
 
   async function saveEdit(): Promise<void> {
-    const r = await act(() => call('updateWorld', world.id, { processNames: splitList(processes), include: splitList(include), exclude: splitList(exclude) }), 'Saved')
+    const r = await act(
+      () =>
+        call('updateWorld', world.id, {
+          processNames: splitList(processes),
+          include: splitList(include),
+          exclude: splitList(exclude),
+        }),
+      'Saved',
+    )
     if (r !== undefined) editing = false
   }
 
   async function stopSharing(): Promise<void> {
-    const ok = confirm(`Stop sharing “${world.name}” from this PC?\n\nYour save files and history stay on this PC. Friends keep what they already received.`)
-    if (ok && (await act(() => call('removeWorld', world.id), 'Stopped sharing')) !== undefined) go({ kind: 'overview' })
+    const ok = confirm(
+      `Stop sharing “${world.name}” from this PC?\n\nYour save files and history stay on this PC. Friends keep what they already received.`,
+    )
+    if (ok && (await act(() => call('removeWorld', world.id), 'Stopped sharing')) !== undefined)
+      go({ kind: 'overview' })
   }
 </script>
 
@@ -87,7 +126,12 @@
       <h1 class="ellipsis">{world.name}</h1>
       <StatusBadge status={world.status} download={world.download} />
     </div>
-    <p class="muted">{world.download ? downloadLine(world.download) : world.detail || `${gameName} · shared with ${world.sharedWith.length} friend${world.sharedWith.length === 1 ? '' : 's'}`}</p>
+    <p class="muted">
+      {world.download
+        ? downloadLine(world.download)
+        : world.detail ||
+          `${gameName} · shared with ${world.sharedWith.length} friend${world.sharedWith.length === 1 ? '' : 's'}`}
+    </p>
   </div>
   <button onclick={() => act(() => call('openPath', world.localPath))}>Open folder</button>
 </header>
@@ -98,7 +142,10 @@
 
 {#if world.uploading.length}
   <section class="card alert stack tight">
-    <h2>{world.uploading.length === 1 ? `${world.uploading[0].name} is` : 'Friends are'} still downloading your save. Keep SaveRelay open.</h2>
+    <h2>
+      {world.uploading.length === 1 ? `${world.uploading[0].name} is` : 'Friends are'} still downloading your save.
+      Keep SaveRelay open.
+    </h2>
     <p class="muted">If this PC goes offline first, they can't continue from your save until you're back.</p>
     {#each world.uploading as u (u.name)}
       <div class="row spread small"><span>{u.name}</span><span class="muted">{u.percent}%</span></div>
@@ -111,7 +158,10 @@
   <section class="card alert row spread">
     <div class="stack tight">
       <h2>{o.byName} picked a different save at about the same time as you</h2>
-      <p class="muted">Neither of you had seen the other's choice, so everyone continues from {o.byName}'s. Yours is still in history. Use Restore to bring it back.</p>
+      <p class="muted">
+        Neither of you had seen the other's choice, so everyone continues from {o.byName}'s. Yours is still in
+        history. Use Restore to bring it back.
+      </p>
     </div>
     <button onclick={() => act(() => call('dismissOverruled', world.id, o.decisionId))}>OK</button>
   </section>
@@ -131,7 +181,12 @@
         <div class="card inset stack tight">
           <strong>{c.deviceNames.join(' + ')}</strong>
           <span class="small muted">Saved {when(c.modifiedAt)}</span>
-          <button class="primary" onclick={() => act(() => call('chooseCandidate', world.id, c.contentId), 'Choice shared with everyone')}>Continue from this one</button>
+          <button
+            class="primary"
+            onclick={() =>
+              act(() => call('chooseCandidate', world.id, c.contentId), 'Choice shared with everyone')}
+            >Continue from this one</button
+          >
         </div>
       {/each}
     </div>
@@ -148,9 +203,17 @@
   {:else if graph.nodes.length === 0}
     <p class="muted small">No versions yet. The first one appears after the game saves and closes.</p>
   {:else}
-    <HistoryGraph {graph} me={ui.device.deviceId} {online} limit={showAll ? shown : Math.min(10, shown)} onrestore={restore} />
+    <HistoryGraph
+      {graph}
+      me={ui.device.deviceId}
+      {online}
+      limit={showAll ? shown : Math.min(10, shown)}
+      onrestore={restore}
+    />
     {#if shown > 10}
-      <button class="ghost more" onclick={() => (showAll = !showAll)}>{showAll ? 'Show fewer' : `Show older (${shown - 10})`}</button>
+      <button class="ghost more" onclick={() => (showAll = !showAll)}
+        >{showAll ? 'Show fewer' : `Show older (${shown - 10})`}</button
+      >
     {/if}
     {#if anyCleared && (showAll || shown <= 10)}
       <p class="faint small">Older versions were cleared to save space.</p>
@@ -164,11 +227,19 @@
     <div class="rules">
       <label for="rule-separate" class="muted">When people play separately</label>
       <div class="stack tight">
-        <select id="rule-separate" value={world.policy.policy} onchange={(e) => setPolicy(e.currentTarget.value as Policy)}>
+        <select
+          id="rule-separate"
+          value={world.policy.policy}
+          onchange={(e) => setPolicy(e.currentTarget.value as Policy)}
+        >
           {#each Object.entries(POLICY_LABEL) as [value, label]}<option {value}>{label}</option>{/each}
         </select>
         {#if world.policy.policy === 'preferred-device'}
-          <select aria-label="Whose save wins" value={world.policy.preferredDeviceId} onchange={(e) => setPolicy('preferred-device', e.currentTarget.value)}>
+          <select
+            aria-label="Whose save wins"
+            value={world.policy.preferredDeviceId}
+            onchange={(e) => setPolicy('preferred-device', e.currentTarget.value)}
+          >
             <option value={ui.device.deviceId}>You</option>
             {#each ui.peers as p}<option value={p.deviceId}>{p.name}</option>{/each}
           </select>
@@ -178,17 +249,31 @@
       <div class="stack tight">
         {#if world.policy.keepVersions}
           <div class="row keep">
-            <input id="rule-keep" type="number" min="1" max="1000" value={world.policy.keepVersions} onchange={(e) => setKeep(e.currentTarget)} />
+            <input
+              id="rule-keep"
+              type="number"
+              min="1"
+              max="1000"
+              value={world.policy.keepVersions}
+              onchange={(e) => setKeep(e.currentTarget)}
+            />
             <span class="muted">versions</span>
           </div>
         {/if}
         <label class="check small">
-          <input type="checkbox" checked={!world.policy.keepVersions} onchange={(e) => setKeepCount(e.currentTarget.checked ? 0 : DEFAULT_KEEP)} />
+          <input
+            type="checkbox"
+            checked={!world.policy.keepVersions}
+            onchange={(e) => setKeepCount(e.currentTarget.checked ? 0 : DEFAULT_KEEP)}
+          />
           Keep every version
         </label>
       </div>
     </div>
-    <p class="faint small">{world.policy.setBy ? `Set by ${world.policy.setBy}. ` : ''}Changes apply to everyone sharing this save. Older versions past the limit are cleared to save space.</p>
+    <p class="faint small">
+      {world.policy.setBy ? `Set by ${world.policy.setBy}. ` : ''}Changes apply to everyone sharing this save.
+      Older versions past the limit are cleared to save space.
+    </p>
   </div>
 
   <div class="card stack">
@@ -198,9 +283,19 @@
     {/if}
     {#each ui.peers as p (p.deviceId)}
       <label class="check">
-        <input type="checkbox" checked={world.sharedWith.includes(p.deviceId)} onchange={(e) => toggleShare(p.deviceId, e.currentTarget.checked)} />
+        <input
+          type="checkbox"
+          checked={world.sharedWith.includes(p.deviceId)}
+          onchange={(e) => toggleShare(p.deviceId, e.currentTarget.checked)}
+        />
         <span class="grow">{p.name}</span>
-        <span class="small muted row presence"><i class="dot" class:on={p.connected}></i>{p.connected ? 'online' : p.lastSeenAt ? `last online ${when(p.lastSeenAt)}` : 'offline'}</span>
+        <span class="small muted row presence"
+          ><i class="dot" class:on={p.connected}></i>{p.connected
+            ? 'online'
+            : p.lastSeenAt
+              ? `last online ${when(p.lastSeenAt)}`
+              : 'offline'}</span
+        >
       </label>
     {/each}
   </div>
@@ -212,14 +307,25 @@
     {#if !editing}<button class="ghost" onclick={startEdit}>Edit</button>{/if}
   </div>
   <span class="mono">{world.localPath}</span>
-  {#if world.storageBytes !== null}<div class="small muted">SaveRelay uses {bytes(world.storageBytes)} on this PC for this save’s history and backups</div>{/if}
+  {#if world.storageBytes !== null}<div class="small muted">
+      SaveRelay uses {bytes(world.storageBytes)} on this PC for this save’s history and backups
+    </div>{/if}
   {#if editing}
     <label class="field"><span>Game process names</span><input bind:value={processes} /></label>
     <label class="field"><span>Include</span><input bind:value={include} /></label>
     <label class="field"><span>Exclude</span><input bind:value={exclude} /></label>
-    <div class="row"><button class="primary" onclick={saveEdit}>Save</button><button class="ghost" onclick={() => (editing = false)}>Cancel</button></div>
+    <div class="row">
+      <button class="primary" onclick={saveEdit}>Save</button><button
+        class="ghost"
+        onclick={() => (editing = false)}>Cancel</button
+      >
+    </div>
   {:else}
-    <div class="small muted">{world.processNames.length ? `Watches ${world.processNames.join(', ')} so it never touches saves while you play` : 'No game program set, so SaveRelay can’t tell when you’re playing'}</div>
+    <div class="small muted">
+      {world.processNames.length
+        ? `Watches ${world.processNames.join(', ')} so it never touches saves while you play`
+        : 'No game program set, so SaveRelay can’t tell when you’re playing'}
+    </div>
   {/if}
 </section>
 
@@ -229,16 +335,53 @@
 </section>
 
 <style>
-  .back { align-self: flex-start; color: var(--muted); }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-  .cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-  .more { align-self: flex-start; }
-  .rules { display: grid; grid-template-columns: auto 1fr; gap: 12px 16px; align-items: start; }
-  .rules > label { padding-top: 8px; }
-  .keep { gap: 8px; }
-  .keep input { width: 90px; }
-  .presence { gap: 6px; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
-  .dot.on { background: var(--ok); }
-  @media (max-width: 1000px) { .two { grid-template-columns: 1fr; } }
+  .back {
+    align-self: flex-start;
+    color: var(--muted);
+  }
+  .two {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .cands {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+  }
+  .more {
+    align-self: flex-start;
+  }
+  .rules {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 12px 16px;
+    align-items: start;
+  }
+  .rules > label {
+    padding-top: 8px;
+  }
+  .keep {
+    gap: 8px;
+  }
+  .keep input {
+    width: 90px;
+  }
+  .presence {
+    gap: 6px;
+  }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--faint);
+  }
+  .dot.on {
+    background: var(--ok);
+  }
+  @media (max-width: 1000px) {
+    .two {
+      grid-template-columns: 1fr;
+    }
+  }
 </style>

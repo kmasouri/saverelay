@@ -42,7 +42,8 @@ export async function scanFolder(root: string, include: string[], exclude: strin
         }
         const st = await lstat(join(dir, entry.name))
         files.push({ path: relPath, size: st.size, mtimeMs: Math.floor(st.mtimeMs) })
-        if (files.length > MAX_FILES_PER_SNAPSHOT) throw new Error(`More than ${MAX_FILES_PER_SNAPSHOT} files in save folder`)
+        if (files.length > MAX_FILES_PER_SNAPSHOT)
+          throw new Error(`More than ${MAX_FILES_PER_SNAPSHOT} files in save folder`)
       }
     }
   }

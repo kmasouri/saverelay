@@ -16,7 +16,13 @@ describe('identity', () => {
   })
   it('invite codes round-trip and reject forged keys', () => {
     const id = newIdentity()
-    const inv = { v: 1 as const, name: 'Alice PC', deviceId: id.deviceId, publicKey: id.publicKey, syncthingId: 'AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG-HHHHHHH' }
+    const inv = {
+      v: 1 as const,
+      name: 'Alice PC',
+      deviceId: id.deviceId,
+      publicKey: id.publicKey,
+      syncthingId: 'AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG-HHHHHHH',
+    }
     expect(decodeInvite(encodeInvite(inv))).toEqual(inv)
     expect(decodeInvite(encodeInvite({ ...inv, publicKey: newIdentity().publicKey }))).toBeNull()
     expect(decodeInvite('garbage')).toBeNull()

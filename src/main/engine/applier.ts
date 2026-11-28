@@ -25,11 +25,17 @@ async function safeTarget(root: string, rel: string): Promise<string> {
   if (!target.startsWith(realRoot + sep)) throw new Error(`Path escapes save folder: ${rel}`)
   await mkdir(dirname(target), { recursive: true })
   const realParent = await realpath(dirname(target))
-  if (realParent !== realRoot && !realParent.startsWith(realRoot + sep)) throw new Error(`Path escapes save folder via link: ${rel}`)
+  if (realParent !== realRoot && !realParent.startsWith(realRoot + sep))
+    throw new Error(`Path escapes save folder via link: ${rel}`)
   return target
 }
 
-export async function backupFolder(root: string, include: string[], exclude: string[], backupDir: string): Promise<string[]> {
+export async function backupFolder(
+  root: string,
+  include: string[],
+  exclude: string[],
+  backupDir: string,
+): Promise<string[]> {
   const scan = await scanFolder(root, include, exclude)
   for (const f of scan.files) {
     const dest = join(backupDir, ...f.path.split('/'))
@@ -51,7 +57,8 @@ export async function applySnapshot(opts: {
   const { root, files, store, include, exclude, backupDir, journalPath } = opts
 
   for (const f of files) {
-    if (!(await store.verifyObject(f.sha256, f.size))) throw new Error(`Staged content failed verification: ${f.path}`)
+    if (!(await store.verifyObject(f.sha256, f.size)))
+      throw new Error(`Staged content failed verification: ${f.path}`)
   }
 
   const previous = await backupFolder(root, include, exclude, backupDir)
@@ -77,7 +84,11 @@ export async function applySnapshot(opts: {
 }
 
 /** Rolls back an apply that was interrupted (crash, power loss). Returns true if it did anything. */
-export async function recoverJournal(journalPath: string, include: string[], exclude: string[]): Promise<boolean> {
+export async function recoverJournal(
+  journalPath: string,
+  include: string[],
+  exclude: string[],
+): Promise<boolean> {
   let journal: Journal
   try {
     journal = JSON.parse(await readFile(journalPath, 'utf8'))

@@ -1,7 +1,14 @@
 // Shared history: what versions exist and who reported them. Independent of sync
 // policy — nothing here decides which version is active.
 
-import { compareEvents, isVersion, realTime, type FileEntry, type SyncEvent, type VersionEvent } from './types'
+import {
+  compareEvents,
+  isVersion,
+  realTime,
+  type FileEntry,
+  type SyncEvent,
+  type VersionEvent,
+} from './types'
 
 export interface Contribution {
   eventId: string
