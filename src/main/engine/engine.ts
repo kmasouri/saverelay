@@ -17,7 +17,6 @@ import { decodeInvite, encodeInvite, signEvent } from '../../core/identity'
 import { contentIdOf } from '../../core/manifest'
 import { globToRegExp } from '../../core/paths'
 import {
-  DEFAULT_KEEP_VERSIONS,
   currentPolicy,
   latestDecisions,
   overruledDecisions,
@@ -34,7 +33,9 @@ import {
   type FileEntry,
   type Policy,
   type SyncEvent,
+  type WorldStatus,
 } from '../../core/types'
+import { DEFAULT_KEEP_VERSIONS, MAX_KEEP_VERSIONS } from '../../core/versionLimits'
 import { applySnapshot, recoverJournal } from './applier'
 import { findSaves, type FoundSave } from './discovery'
 import { loadConfig, saveConfig, type AppConfig, type WorldConfig } from './config'
@@ -42,9 +43,6 @@ import { isGameRunning, type ProcessDetector } from './process'
 import { scanFolder, type Scan } from './scanner'
 import { WorldStore, writeJsonAtomic } from './store'
 import { FOLDER_PREFIX, type Syncthing } from './syncthing'
-
-export type WorldStatus =
-  'setting-up' | 'up-to-date' | 'playing' | 'waiting-for-peer' | 'pending-update' | 'conflict' | 'error'
 
 interface WorldState {
   /** Version ids the live folder currently corresponds to (the next capture's parents). */
@@ -84,8 +82,6 @@ export function describeClockOffset(offsetMs: number): string {
 const HOUSEKEEPING_MS = 10 * 60_000
 /** Backups taken before a friend's save replaces yours, kept per save on this PC. */
 const BACKUPS_KEPT = 3
-/** The most versions a group can ask to keep; 0 means keep every version. */
-export const MAX_KEEP_VERSIONS = 1000
 
 async function dirSize(dir: string): Promise<number> {
   let total = 0

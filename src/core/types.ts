@@ -13,6 +13,10 @@ export interface FileEntry {
 
 export type Policy = 'ask' | 'latest-modified' | 'preferred-device'
 
+/** Where one shared save stands on this PC, as the app shows it. */
+export type WorldStatus =
+  'setting-up' | 'up-to-date' | 'playing' | 'waiting-for-peer' | 'pending-update' | 'conflict' | 'error'
+
 interface EventBase {
   schema: typeof SCHEMA
   id: string

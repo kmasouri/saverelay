@@ -24,10 +24,16 @@
   let toast = $state<{ text: string; tone: 'ok' | 'bad' } | null>(null)
   let toastTimer: ReturnType<typeof setTimeout> | undefined
 
+  /** How long a message stays up; problems stay longer so there's time to read them. */
+  const TOAST_MS = 3500
+  const ERROR_TOAST_MS = 7000
+  /** A button shows its spinner only when its action takes longer than this. */
+  const SPINNER_DELAY_MS = 150
+
   function notify(text: string, tone: 'ok' | 'bad' = 'ok'): void {
     toast = { text, tone }
     clearTimeout(toastTimer)
-    toastTimer = setTimeout(() => (toast = null), tone === 'bad' ? 7000 : 3500)
+    toastTimer = setTimeout(() => (toast = null), tone === 'bad' ? ERROR_TOAST_MS : TOAST_MS)
   }
 
   /** The button whose click started this action, if a click started it. Effects aren't clicks, even mid-click. */
@@ -44,7 +50,7 @@
     if (btn?.hasAttribute('data-pending')) return undefined
     btn?.setAttribute('data-pending', '')
     // Only show the spinner when the action is slow enough to notice.
-    const spin = btn && setTimeout(() => btn.setAttribute('data-busy', ''), 150)
+    const spin = btn && setTimeout(() => btn.setAttribute('data-busy', ''), SPINNER_DELAY_MS)
     try {
       const result = await fn()
       if (success) notify(success)

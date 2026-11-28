@@ -14,6 +14,7 @@ import {
   type SyncEvent,
   type VersionEvent,
 } from './types'
+import { DEFAULT_KEEP_VERSIONS } from './versionLimits'
 
 export interface Candidate {
   contentId: string
@@ -26,9 +27,6 @@ export interface Candidate {
   deviceIds: string[]
   deviceNames: string[]
 }
-
-/** Versions whose files are kept when nobody has chosen otherwise. */
-export const DEFAULT_KEEP_VERSIONS = 20
 
 export interface PolicySetting {
   policy: Policy

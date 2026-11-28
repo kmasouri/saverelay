@@ -11,6 +11,15 @@
     "noEmit": true,
     "composite": true
   },
-  // core/names.ts is plain wording shared with the main process; nothing else in core is meant for the page.
-  "include": ["src/renderer/src/**/*", "src/core/names.ts"]
+  // The page shares plain wording and version limits with the main process. From the rest of core it imports
+  // only types, so no Node code reaches the page; those files are listed because their types are checked here.
+  "include": [
+    "src/renderer/src/**/*",
+    "src/core/names.ts",
+    "src/core/versionLimits.ts",
+    "src/core/types.ts",
+    "src/core/history.ts",
+    "src/core/reconcile.ts",
+    "src/core/graph.ts"
+  ]
 }

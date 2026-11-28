@@ -2,8 +2,10 @@
   import {
     bytes,
     call,
+    DEFAULT_KEEP_VERSIONS,
     downloadLine,
     exact,
+    MAX_KEEP_VERSIONS,
     POLICY_LABEL,
     splitList,
     when,
@@ -50,8 +52,6 @@
     await act(() => call('setPolicy', world.id, policy, preferred), 'Rule updated for everyone')
   }
 
-  const DEFAULT_KEEP = 20
-
   async function setKeepCount(n: number): Promise<void> {
     if (n === world.policy.keepVersions) return
     await act(
@@ -60,10 +60,10 @@
     )
   }
 
-  /** Saves a typed limit; anything that isn't a whole number from 1 to 1000 snaps back. */
+  /** Saves a typed limit; anything that isn't a whole number from 1 to MAX_KEEP_VERSIONS snaps back. */
   function setKeep(input: HTMLInputElement): void {
     const n = Number(input.value)
-    if (!Number.isInteger(n) || n < 1 || n > 1000) {
+    if (!Number.isInteger(n) || n < 1 || n > MAX_KEEP_VERSIONS) {
       input.value = String(world.policy.keepVersions)
       return
     }
@@ -253,7 +253,7 @@
               id="rule-keep"
               type="number"
               min="1"
-              max="1000"
+              max={MAX_KEEP_VERSIONS}
               value={world.policy.keepVersions}
               onchange={(e) => setKeep(e.currentTarget)}
             />
@@ -264,7 +264,7 @@
           <input
             type="checkbox"
             checked={!world.policy.keepVersions}
-            onchange={(e) => setKeepCount(e.currentTarget.checked ? 0 : DEFAULT_KEEP)}
+            onchange={(e) => setKeepCount(e.currentTarget.checked ? 0 : DEFAULT_KEEP_VERSIONS)}
           />
           Keep every version
         </label>

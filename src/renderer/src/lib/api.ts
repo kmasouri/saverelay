@@ -1,26 +1,13 @@
-// Renderer-side view of the main process state. Mirrors Engine.snapshot().
+// Renderer-side view of the main process state. Mirrors the snapshot the engine builds.
+// Types the main process shares with the page come straight from core, so they can't drift apart.
+
+import type { Candidate, PolicySetting } from '../../../core/reconcile'
+import type { Policy, WorldStatus } from '../../../core/types'
 
 export { uploadingLine } from '../../../core/names'
-
-export type WorldStatus =
-  'setting-up' | 'up-to-date' | 'playing' | 'waiting-for-peer' | 'pending-update' | 'conflict' | 'error'
-export type Policy = 'ask' | 'latest-modified' | 'preferred-device'
-
-export interface FileEntry {
-  path: string
-  size: number
-  sha256: string
-  mtimeMs: number
-}
-
-export interface Candidate {
-  contentId: string
-  versionIds: string[]
-  files: FileEntry[]
-  modifiedAt: number
-  deviceIds: string[]
-  deviceNames: string[]
-}
+export { DEFAULT_KEEP_VERSIONS, MAX_KEEP_VERSIONS } from '../../../core/versionLimits'
+export type { Graph, GraphNode } from '../../../core/graph'
+export type { Policy, WorldStatus }
 
 export interface World {
   id: string
@@ -36,7 +23,7 @@ export interface World {
   detail: string
   warnings: string[]
   pendingUpdate: boolean
-  policy: { policy: Policy; preferredDeviceId?: string; keepVersions: number; setBy?: string; setAt?: number }
+  policy: PolicySetting
   /** Space this save takes on this PC (history and backups); null until first counted. */
   storageBytes: number | null
   download: Download | null
@@ -67,16 +54,25 @@ export const downloadPercent = (d: Download): number =>
 
 /** "DefectiveWombat's save from Nov 26 · 480 MB of 843 MB · about 2 min left", or why it's paused. */
 export function downloadLine(d: Download): string {
-  const from = d.fromNames.length ? d.fromNames.join(' and ') : 'a friend'
-  if (d.paused)
-    return `Continues when ${from} ${d.fromNames.length > 1 ? 'are' : 'is'} online${d.fromLastSeenAt ? ` · last online ${when(d.fromLastSeenAt)}` : ''}`
-  const eta =
-    d.etaSeconds === null
-      ? ''
-      : d.etaSeconds < 60
-        ? ' · less than a minute left'
-        : ` · about ${d.etaSeconds < 3600 ? `${Math.round(d.etaSeconds / 60)} min` : `${(d.etaSeconds / 3600).toFixed(1)} h`} left`
-  return `${d.fromNames.length ? `${from}’s` : 'The'} save from ${when(d.savedAt)} · ${bytes(d.haveBytes)} of ${bytes(d.totalBytes)}${eta}`
+  const hasSenders = d.fromNames.length > 0
+  const senders = hasSenders ? d.fromNames.join(' and ') : 'a friend'
+  if (d.paused) {
+    const verb = d.fromNames.length > 1 ? 'are' : 'is'
+    const lastOnline = d.fromLastSeenAt ? ` · last online ${when(d.fromLastSeenAt)}` : ''
+    return `Continues when ${senders} ${verb} online${lastOnline}`
+  }
+  const whose = hasSenders ? `${senders}’s` : 'The'
+  const progress = `${bytes(d.haveBytes)} of ${bytes(d.totalBytes)}`
+  return `${whose} save from ${when(d.savedAt)} · ${progress}${describeTimeLeft(d.etaSeconds)}`
+}
+
+/** " · about 2 min left", or nothing until there's a download speed to go on. */
+function describeTimeLeft(etaSeconds: number | null): string {
+  if (etaSeconds === null) return ''
+  if (etaSeconds < 60) return ' · less than a minute left'
+  const amount =
+    etaSeconds < 3600 ? `${Math.round(etaSeconds / 60)} min` : `${(etaSeconds / 3600).toFixed(1)} h`
+  return ` · about ${amount} left`
 }
 
 export interface Game {
@@ -119,28 +115,6 @@ export interface AppState {
   update: UpdateState
 }
 
-export interface Contribution {
-  eventId: string
-  deviceId: string
-  deviceName: string
-  at: number
-  kind: 'capture' | 'restore'
-  reason: 'local' | 'import' | 'restore'
-}
-
-export interface HistoryGroup {
-  contentId: string
-  files: FileEntry[]
-  modifiedAt: number
-  contributions: Contribution[]
-  availableOn: { deviceId: string; deviceName: string }[]
-  firstSeenAt: number
-  lastSeenAt: number
-  grouping: 'exact-content'
-  accepted: boolean
-  live: boolean
-}
-
 export interface Discovered {
   gameId: string
   gameName: string
@@ -148,31 +122,6 @@ export interface Discovered {
   path: string
   added: boolean
   lastPlayedAt: number
-}
-
-export interface GraphNode {
-  id: string
-  contentId: string
-  kind: 'capture' | 'restore'
-  reason: 'local' | 'import' | 'restore'
-  deviceId: string
-  at: number
-  savedAt: number
-  parentId: string | null
-  restoredFrom: string | null
-  main: boolean
-  latest: boolean
-  lane: number
-  row: number
-  here: string[]
-  cleared: boolean
-}
-
-export interface Graph {
-  nodes: GraphNode[]
-  lanes: number
-  keepVersions: number
-  names: Record<string, string>
 }
 
 export interface WorldInput {
@@ -236,8 +185,6 @@ export function bytes(n: number): string {
   return `${(n / 1024 ** 3).toFixed(2)} GB`
 }
 
-export const totalSize = (files: FileEntry[]): number => files.reduce((s, f) => s + f.size, 0)
-export const shortId = (id: string): string => id.slice(0, 8)
 export const splitList = (s: string): string[] =>
   s
     .split(/[,\n]/)
