@@ -38,6 +38,25 @@ export class TransportPoller {
 
   constructor(private readonly ctx: TransportPollerContext) {}
 
+  /** Logs friends coming online or going offline, then remembers who's connected now. */
+  private logConnectionChanges(connections: Record<string, boolean>): void {
+    for (const peer of this.ctx.config.peers) {
+      if (peer.removed) continue
+      const was = !!this.peerConnections[peer.syncthingId]
+      const now = !!connections[peer.syncthingId]
+      if (was === now) continue
+      this.ctx.log.info(
+        {
+          event: now ? 'friend.connected' : 'friend.disconnected',
+          deviceId: peer.deviceId,
+          friend: peer.name,
+        },
+        `${peer.name} ${now ? 'is online' : 'went offline'}`,
+      )
+    }
+    this.peerConnections = connections
+  }
+
   isConnected(peer: Peer): boolean {
     return !!this.peerConnections[peer.syncthingId]
   }
@@ -100,6 +119,15 @@ export class TransportPoller {
 
   /** Reads who's connected and what other PCs are asking for. */
   async poll(): Promise<void> {
+    const errorBefore = this.transportError
+    await this.readTransport()
+    if (this.transportError === errorBefore) return
+    if (this.transportError)
+      this.ctx.log.warn({ event: 'transport.unavailable', reason: this.transportError }, this.transportError)
+    else this.ctx.log.info({ event: 'transport.recovered' }, 'Sync transport is working again')
+  }
+
+  private async readTransport(): Promise<void> {
     const syncthing = this.ctx.syncthing
     if (!syncthing) {
       this.transportError = 'Sync transport is not available in this build.'
@@ -110,7 +138,7 @@ export class TransportPoller {
       return
     }
     try {
-      this.peerConnections = await syncthing.connections()
+      this.logConnectionChanges(await syncthing.connections())
       this.lastSeenBySyncthingId = await syncthing.lastSeen()
       const attempts = sortConnectionAttempts(await syncthing.pendingDevices(), this.ctx.config)
       this.friendRequests = attempts.friendRequests

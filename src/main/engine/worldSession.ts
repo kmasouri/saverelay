@@ -63,6 +63,8 @@ export interface WorldRuntime {
   overruled: Overruled | null
   /** Notifications already shown, so each one is shown once. */
   notified: Set<string>
+  /** How many shared records were last ignored as untrusted or invalid. */
+  rejectedCount: number
 }
 
 /** A friend still downloading this world from this PC. */
@@ -115,6 +117,7 @@ export function createWorldRuntime(): WorldRuntime {
     pendingUpdate: false,
     overruled: null,
     notified: new Set(),
+    rejectedCount: 0,
   }
 }
 

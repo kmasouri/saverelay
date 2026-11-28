@@ -46,7 +46,7 @@ import {
   type WorldSession,
   type WorldState,
 } from './worldSession'
-import { WorldSyncer } from './worldSync'
+import { shortContentId, WorldSyncer } from './worldSync'
 
 export type { EngineSnapshot } from './snapshot'
 export type { NewWorldInput } from './worldInput'
@@ -371,6 +371,8 @@ export class Engine extends EventEmitter {
     // Other PCs see this PC's invite code as its name, so it carries the new name too.
     if (this.deps.syncthing?.running)
       await this.deps.syncthing.setOwnName(this.createInviteCode()).catch(() => undefined)
+    // The name itself stays out: it's often the PC's or the person's own name.
+    this.deps.log.info({ event: 'settings.changed', setting: 'deviceName' }, 'Changed a setting')
   }
 
   async addPeer(code: string): Promise<string> {
@@ -394,6 +396,10 @@ export class Engine extends EventEmitter {
     }
     await this.deps.syncthing?.ensureDevice(invite.syncthingId, invite.name)
     await this.persistConfig()
+    this.deps.log.info(
+      { event: 'friend.added', deviceId: invite.deviceId, friend: invite.name, again: !!existing },
+      `Added ${invite.name} as a friend`,
+    )
     return invite.name
   }
 
@@ -408,6 +414,10 @@ export class Engine extends EventEmitter {
     }
     await this.deps.syncthing?.removeDevice(peer.syncthingId)
     await this.persistConfig()
+    this.deps.log.info(
+      { event: 'friend.removed', deviceId, friend: peer.name },
+      `Removed ${peer.name} as a friend`,
+    )
   }
 
   async acceptFriendRequest(syncthingId: string): Promise<string> {
@@ -427,6 +437,7 @@ export class Engine extends EventEmitter {
     )
     await this.deps.syncthing?.dismissPendingDevice(syncthingId)
     await this.persistConfig()
+    this.deps.log.info({ event: 'friend.request.ignored', syncthingId }, 'Ignored a friend request')
   }
 
   // ---- settings ------------------------------------------------------------
@@ -434,11 +445,19 @@ export class Engine extends EventEmitter {
   async setStartAtLogin(enabled: boolean): Promise<void> {
     this.appConfig.startAtLogin = enabled
     await this.persistConfig()
+    this.deps.log.info(
+      { event: 'settings.changed', setting: 'startAtLogin', value: enabled },
+      'Changed a setting',
+    )
   }
 
   async setAutoUpdate(enabled: boolean): Promise<void> {
     this.appConfig.autoUpdate = enabled
     await this.persistConfig()
+    this.deps.log.info(
+      { event: 'settings.changed', setting: 'autoUpdate', value: enabled },
+      'Changed a setting',
+    )
   }
 
   /** Nothing would be interrupted by a restart: no game open or settling, no save being applied, nobody downloading from us. */
@@ -480,6 +499,10 @@ export class Engine extends EventEmitter {
     await this.openWorldSession(world)
     await this.persistConfig()
     await this.transport.shareWorldFolder(world)
+    forWorld(this.deps.log, world).info(
+      { event: 'world.added', gameId: world.gameId, sharedWith: world.sharedWith },
+      `Started sharing world ${world.name}`,
+    )
     void this.tick()
     return world
   }
@@ -500,6 +523,10 @@ export class Engine extends EventEmitter {
     this.transport.folderOffers = this.transport.folderOffers.filter(
       (candidate) => candidate.folderId !== folderId,
     )
+    forWorld(this.deps.log, world).info(
+      { event: 'world.joined', gameId: world.gameId, sharedWith: world.sharedWith },
+      `Joined world ${world.name}`,
+    )
     void this.tick()
     return world
   }
@@ -519,15 +546,20 @@ export class Engine extends EventEmitter {
     })
     await this.persistConfig()
     await this.transport.shareWorldFolder(world)
+    forWorld(this.deps.log, world).info(
+      { event: 'world.updated', changed: Object.keys(patch), sharedWith: world.sharedWith },
+      `Changed world ${world.name}`,
+    )
   }
 
   /** Stops sharing this world from this device. Live saves, backups and history stay on disk. */
   async removeWorld(worldId: string): Promise<void> {
-    this.getWorldOrThrow(worldId)
+    const world = this.getWorldOrThrow(worldId)
     await this.deps.syncthing?.removeFolder(worldId)
-    this.appConfig.worlds = this.appConfig.worlds.filter((world) => world.id !== worldId)
+    this.appConfig.worlds = this.appConfig.worlds.filter((candidate) => candidate.id !== worldId)
     this.sessions.delete(worldId)
     await this.persistConfig()
+    forWorld(this.deps.log, world).info({ event: 'world.removed' }, `Stopped sharing world ${world.name}`)
   }
 
   // ---- choices shared with everyone in a world ---------------------------------
@@ -536,7 +568,7 @@ export class Engine extends EventEmitter {
   async setPolicy(worldId: string, policy: Policy, preferredDeviceId?: string): Promise<void> {
     if (!POLICIES.includes(policy)) throw new Error('Unknown policy')
     if (policy === 'preferred-device' && !preferredDeviceId) throw new Error('Pick the preferred device.')
-    this.getWorldOrThrow(worldId)
+    const world = this.getWorldOrThrow(worldId)
     const keepVersions = await this.loadKeepVersions(worldId)
     await this.recordEvent(this.sessionFor(worldId).store, {
       kind: 'policy',
@@ -544,6 +576,10 @@ export class Engine extends EventEmitter {
       preferredDeviceId: policy === 'preferred-device' ? preferredDeviceId : undefined,
       keepVersions,
     })
+    forWorld(this.deps.log, world).info(
+      { event: 'world.policy.set', policy, ...(policy === 'preferred-device' && { preferredDeviceId }) },
+      `world ${world.name}: rule set to "${policy}"`,
+    )
     void this.tick()
   }
 
@@ -551,7 +587,7 @@ export class Engine extends EventEmitter {
   async setKeepVersions(worldId: string, keepVersions: number): Promise<void> {
     if (!Number.isInteger(keepVersions) || keepVersions < 0 || keepVersions > MAX_KEEP_VERSIONS)
       throw new Error(`Keep between 1 and ${MAX_KEEP_VERSIONS} versions, or every version.`)
-    this.getWorldOrThrow(worldId)
+    const world = this.getWorldOrThrow(worldId)
     const session = this.sessionFor(worldId)
     const current = currentPolicy((await session.store.loadEvents(this.buildPublicKeyMap())).events)
     await this.recordEvent(session.store, {
@@ -560,6 +596,10 @@ export class Engine extends EventEmitter {
       preferredDeviceId: current.preferredDeviceId,
       keepVersions,
     })
+    forWorld(this.deps.log, world).info(
+      { event: 'world.keep_versions.set', keepVersions },
+      `world ${world.name}: keeping ${keepVersions || 'every'} version(s)`,
+    )
     // Clear out versions past the new limit on the next tick.
     session.lastHousekeepingAt = 0
     void this.tick()
@@ -585,12 +625,16 @@ export class Engine extends EventEmitter {
       basis: 'user',
       seen: latestDecisions(events),
     })
+    forWorld(this.deps.log, this.getWorldOrThrow(worldId)).info(
+      { event: 'world.version.chosen', contentId, headIds: resolution.headIds },
+      `Chose ${shortContentId(contentId)} to continue from`,
+    )
     void this.tick()
   }
 
   /** Re-activates historical content as a new, attributed restore event. */
   async restoreVersion(worldId: string, contentId: string): Promise<void> {
-    this.getWorldOrThrow(worldId)
+    const world = this.getWorldOrThrow(worldId)
     const { store } = this.sessionFor(worldId)
     const { events } = await store.loadEvents(this.buildPublicKeyMap())
     const source = events
@@ -606,6 +650,10 @@ export class Engine extends EventEmitter {
       restoredFrom: source.id,
       savedClockOffsetMs: fileClockOffset(source) ?? undefined,
     })
+    forWorld(this.deps.log, world).info(
+      { event: 'world.version.restored', contentId, restoredFrom: source.id },
+      `world ${world.name}: restored ${shortContentId(contentId)}`,
+    )
     void this.tick()
   }
 

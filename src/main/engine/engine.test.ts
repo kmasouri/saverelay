@@ -316,6 +316,8 @@ describe('three friends sharing one world', () => {
     await rounds()
     for (const d of Object.values(devices)) expect(world(d).status).toBe('conflict')
     expect(notes.some((n) => n.includes('choose a version'))).toBe(true)
+    expect(logged('Alice', 'friend.disconnected').map((l) => l.friend)).toEqual(['Cara', 'Bob'])
+    expect(logged('Alice', 'friend.connected').map((l) => l.friend)).toEqual(['Bob', 'Cara', 'Cara', 'Bob'])
     // Logged once each, however many ticks the conflict lasts.
     for (const d of Object.values(devices)) {
       expect(logged(d.name, 'world.conflict.found')).toHaveLength(1)
@@ -324,6 +326,9 @@ describe('three friends sharing one world', () => {
 
     const cara = world(devices.a).conflict!.find((c) => c.deviceNames.includes('Cara'))!
     await devices.a.engine.chooseCandidate(world(devices.a).id, cara.contentId)
+    expect(logged('Alice', 'world.version.chosen')).toEqual([
+      expect.objectContaining({ contentId: cara.contentId, world: 'The Betrayers' }),
+    ])
     await rounds()
     for (const d of Object.values(devices)) {
       expect(await readSave(d)).toBe('cara-branch')
@@ -441,6 +446,8 @@ describe('three friends sharing one world', () => {
     await rounds(1)
     expect(world(devices.a).warnings.join()).toContain('untrusted device')
     expect(await readSave(devices.a)).toBe('v0')
+    await rounds(2)
+    expect(logged('Alice', 'world.events.rejected')).toEqual([expect.objectContaining({ count: 1 })])
   })
 })
 

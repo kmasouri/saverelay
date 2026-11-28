@@ -168,6 +168,25 @@ export class WorldSyncer {
     const { events, rejected } = await session.store.loadEvents(publicKeys)
     await this.ctx.learnPeerNames(events)
     runtime.warnings = rejected.slice(0, MAX_WARNINGS_SHOWN)
+    if (rejected.length !== runtime.rejectedCount) {
+      runtime.rejectedCount = rejected.length
+      const log = forWorld(this.ctx.log, world)
+      if (rejected.length) {
+        log.warn(
+          {
+            event: 'world.events.rejected',
+            count: rejected.length,
+            reasons: rejected.slice(0, MAX_WARNINGS_SHOWN),
+          },
+          `world ${world.name}: ignoring ${rejected.length} shared record(s); clearing old versions is paused`,
+        )
+      } else {
+        log.info(
+          { event: 'world.events.rejected', count: 0 },
+          `world ${world.name}: no shared records are ignored now`,
+        )
+      }
+    }
     const resolution = resolveAcceptedVersion(events)
     runtime.resolution = resolution
     runtime.pendingUpdate = 'accepted' in resolution && resolution.accepted.contentId !== state.liveContentId
