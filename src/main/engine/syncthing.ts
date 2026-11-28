@@ -6,6 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { Logger } from '../logger'
 
 export interface SyncthingOptions {
   binary: string
@@ -13,7 +14,7 @@ export interface SyncthingOptions {
   apiKey: string
   /** Extra settings applied on start; tests use these to stay on localhost. */
   options?: Record<string, unknown>
-  log: (msg: string) => void
+  log: Logger
   /** Called when a running instance stops without being asked to. */
   onUnexpectedExit?: () => void
 }
@@ -52,7 +53,10 @@ export class Syncthing {
     } catch (err) {
       // A copy left running by a crashed SaveRelay holds the lock on our home folder.
       if (!this.lockedOut || !(await this.stopLeftover())) throw err
-      this.opts.log('[syncthing] stopped a copy left running from before; starting again')
+      this.opts.log.warn(
+        { event: 'syncthing.leftover.stopped' },
+        'Stopped a Syncthing left running from before; starting again',
+      )
       await this.launch()
     }
   }
@@ -106,7 +110,7 @@ export class Syncthing {
       for (const line of buf.toString().split(/\r?\n/)) {
         if (!line.trim()) continue
         if (line.includes('Failed to acquire lock')) this.lockedOut = true
-        this.opts.log(`[syncthing] ${line}`)
+        this.opts.log.info({ event: 'syncthing.output' }, line)
       }
     }
     child.stdout?.on('data', forward)
@@ -116,7 +120,10 @@ export class Syncthing {
       const wasUp = this.up
       this.up = false
       if (this.stopping) return
-      this.opts.log(`[syncthing] exited unexpectedly with code ${code}`)
+      this.opts.log.error(
+        { event: 'syncthing.exited', code },
+        `Syncthing exited unexpectedly with code ${code}`,
+      )
       // Only after a successful start: a failed start is reported by start() itself.
       if (wasUp) this.opts.onUnexpectedExit?.()
     })

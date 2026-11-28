@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { Syncthing } from './engine/syncthing'
 import type { Shutdown } from './lifecycle'
+import type { Logger } from './logger'
 
 /** At most this many restarts within RESTART_WINDOW_MS; after that it stays stopped. */
 const MAX_RESTARTS = 3
@@ -27,12 +28,12 @@ export async function startSyncthing(options: {
   binary: string
   dataDir: string
   apiKey: string
-  log: (message: string) => void
+  log: Logger
   shutdown: Shutdown
 }): Promise<Syncthing | null> {
   const { binary, dataDir, apiKey, log, shutdown } = options
   if (!existsSync(binary)) {
-    log(`Syncthing binary missing at ${binary}`)
+    log.error({ event: 'syncthing.missing', binary }, `Syncthing binary missing at ${binary}`)
     return null
   }
 
@@ -43,12 +44,15 @@ export async function startSyncthing(options: {
     const now = Date.now()
     recentRestarts = [...recentRestarts.filter((at) => now - at < RESTART_WINDOW_MS), now]
     if (recentRestarts.length > MAX_RESTARTS)
-      return log('Sync program keeps stopping; not restarting it again')
+      return log.error(
+        { event: 'syncthing.restart.given_up', restarts: recentRestarts.length },
+        'Sync program keeps stopping; not restarting it again',
+      )
     setTimeout(() => {
       if (shutdown.started || syncthing.running) return
       syncthing.start().then(
-        () => log('Sync program restarted'),
-        (err) => log(`Sync program restart failed: ${String(err)}`),
+        () => log.info({ event: 'syncthing.restarted' }, 'Sync program restarted'),
+        (err) => log.error({ event: 'syncthing.restart.failed', err }, 'Sync program restart failed'),
       )
     }, RESTART_DELAY_MS)
   }
@@ -63,9 +67,12 @@ export async function startSyncthing(options: {
   shutdown.add({ name: 'sync program', run: () => syncthing.stop(), timeoutMs: STOP_TIMEOUT_MS })
   try {
     await syncthing.start()
-    log(`Syncthing started as ${syncthing.myId}`)
+    log.info(
+      { event: 'syncthing.started', syncthingId: syncthing.myId },
+      `Syncthing started as ${syncthing.myId}`,
+    )
   } catch (err) {
-    log(`Syncthing failed to start: ${String(err)}`)
+    log.error({ event: 'syncthing.start.failed', err }, 'Syncthing failed to start')
   }
   return syncthing
 }

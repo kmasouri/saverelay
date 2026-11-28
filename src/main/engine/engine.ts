@@ -23,6 +23,7 @@ import {
   type SyncEvent,
 } from '../../core/types'
 import { MAX_KEEP_VERSIONS } from '../../core/versionLimits'
+import { forWorld, type Logger } from '../logger'
 import { activePeersFor, loadConfig, saveConfig, type AppConfig, type Peer, type WorldConfig } from './config'
 import { DataFolders } from './dataFolders'
 import { findSaves, type FoundSave } from './discovery'
@@ -58,7 +59,7 @@ export interface EngineDeps {
   syncthing: Syncthing | null
   detector: ProcessDetector
   notify: (title: string, body: string) => void
-  log: (msg: string) => void
+  log: Logger
   now?: () => number
   /** Milliseconds this PC's clock is behind real time, or null when it can't be checked. */
   clockOffset?: () => Promise<number | null>
@@ -104,7 +105,7 @@ export class Engine extends EventEmitter {
       stagingFolder: (worldId) => this.folders.stagingFolder(worldId),
       createInviteCode: () => this.createInviteCode(),
       persistConfig: () => this.persistConfig(),
-      log: (message) => this.deps.log(message),
+      log: deps.log,
     })
     this.worldSyncer = new WorldSyncer({
       myDeviceId: appConfig.identity.deviceId,
@@ -112,7 +113,7 @@ export class Engine extends EventEmitter {
       now: () => this.now(),
       settleMs: deps.settleMs ?? DEFAULT_SETTLE_MS,
       stableMs: deps.stableMs ?? DEFAULT_STABLE_MS,
-      log: (message) => this.deps.log(message),
+      log: deps.log,
       notify: (title, body) => this.deps.notify(title, body),
       buildPublicKeyMap: () => this.buildPublicKeyMap(),
       learnPeerNames: (events) => this.learnPeerNames(events),
@@ -181,7 +182,7 @@ export class Engine extends EventEmitter {
     try {
       return await this.deps.detector.running()
     } catch (err) {
-      this.deps.log(`process detection failed: ${String(err)}`)
+      this.deps.log.warn({ event: 'process_detection.failed', err }, 'process detection failed')
       return new Set<string>()
     }
   }
@@ -304,13 +305,19 @@ export class Engine extends EventEmitter {
         const freed = freedByVersions + (await deleteOldBackups(this.folders.backupsFolder(world.id)))
         if (freed) {
           const freedMegabytes = (freed / 1024 ** 2).toFixed(1)
-          this.deps.log(`world ${world.name}: cleared ${freedMegabytes} MB of old versions and backups`)
+          forWorld(this.deps.log, world).info(
+            { event: 'world.cleaned_up', freedBytes: freed },
+            `world ${world.name}: cleared ${freedMegabytes} MB of old versions and backups`,
+          )
         }
         session.storageBytes =
           (await measureFolderSize(this.folders.stagingFolder(world.id))) +
           (await measureFolderSize(this.folders.backupsFolder(world.id)))
       } catch (err) {
-        this.deps.log(`world ${world.name}: clean-up failed: ${String(err)}`)
+        forWorld(this.deps.log, world).error(
+          { event: 'world.clean_up.failed', err },
+          `world ${world.name}: clean-up failed`,
+        )
       }
     }
   }

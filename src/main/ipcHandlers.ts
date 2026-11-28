@@ -14,7 +14,7 @@ export interface IpcDeps {
   updater: Updater
   mainWindow: MainWindow
   dataDir: string
-  logger: { file: string; recent: () => string[] }
+  logger: { file: string; recent: () => unknown[] }
   /** Everything the page shows. */
   getState: () => unknown
   /** Called after each action, so the page sees its result. */

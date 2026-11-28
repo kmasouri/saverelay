@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pino } from 'pino'
 import { afterAll, describe, expect, it } from 'vitest'
 import { Engine } from '../src/main/engine/engine'
 import { Syncthing } from '../src/main/engine/syncthing'
@@ -22,6 +23,9 @@ function freePort(): Promise<number> {
 }
 
 const logs: string[] = []
+/** A logger whose lines go into `logs`, each starting with `prefix`. */
+const logTo = (prefix: string) =>
+  pino({}, { write: (line: string) => void logs.push(`${prefix} ${line.trimEnd()}`) })
 let dump: () => Promise<string> = async () => ''
 
 async function listTree(dir: string, prefix = ''): Promise<string[]> {
@@ -60,7 +64,7 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
         binary: BIN!,
         home: join(root, name, 'st'),
         apiKey: `key-${name}-0123456789`,
-        log: (m) => logs.push(`${name} ${m}`),
+        log: logTo(name),
         options: {
           listenAddresses: [`tcp://127.0.0.1:${port}`],
           globalAnnounceEnabled: false,
@@ -79,7 +83,7 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
         syncthing: st,
         detector: { running: async () => new Set<string>() },
         notify: (t, m) => logs.push(`${name} NOTIFY ${t}: ${m}`),
-        log: (m) => logs.push(`${name} ENGINE ${m}`),
+        log: logTo(`${name} ENGINE`),
         settleMs: 0,
         stableMs: 500,
       })
@@ -166,7 +170,7 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
         binary: BIN!,
         home: join(root, name, 'st'),
         apiKey: `key-${name}-0123456789`,
-        log: (m) => logs.push(`${name} ${m}`),
+        log: logTo(name),
         options: {
           listenAddresses: [`tcp://127.0.0.1:${port}`],
           globalAnnounceEnabled: false,
@@ -183,7 +187,7 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
         syncthing: st,
         detector: { running: async () => new Set<string>() },
         notify: () => undefined,
-        log: (m) => logs.push(`${name} ENGINE ${m}`),
+        log: logTo(`${name} ENGINE`),
       })
       await engine.setDeviceName(name)
       cleanup.push(() => engine.stop())
@@ -229,7 +233,7 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
         binary: BIN!,
         home: join(root, 'st'),
         apiKey: 'key-leftover-0123456789',
-        log: (m) => logs.push(`Leftover ${m}`),
+        log: logTo('Leftover'),
         options: {
           globalAnnounceEnabled: false,
           localAnnounceEnabled: false,

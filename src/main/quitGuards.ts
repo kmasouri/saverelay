@@ -4,6 +4,7 @@
 import { app, BaseWindow, dialog } from 'electron'
 import { joinNames, uploadingLine } from '../core/names'
 import type { Engine } from './engine/engine'
+import type { Logger } from './logger'
 
 /** "Bob is still downloading your save (40%)", or null when nobody is. */
 export function describeUploads(engine: Engine): string | null {
@@ -36,7 +37,7 @@ export async function confirmQuit(engine: Engine): Promise<void> {
  */
 export function holdUpWindowsShutdownWhileUploading(
   engine: Engine,
-  log: (message: string) => void,
+  log: Logger,
   notify: (title: string, body: string) => void,
 ): void {
   const guard = new BaseWindow({ show: false, skipTaskbar: true, width: 1, height: 1 })
@@ -44,7 +45,7 @@ export function holdUpWindowsShutdownWhileUploading(
     const warning = describeUploads(engine)
     if (!warning) return
     event.preventDefault()
-    log(`held up shutdown: ${warning}`)
+    log.warn({ event: 'windows_shutdown.held_up', warning }, `held up shutdown: ${warning}`)
     notify(
       'Wait before shutting down',
       `${warning}. Cancel the shutdown and give them a minute, or they can’t continue until you’re back online.`,

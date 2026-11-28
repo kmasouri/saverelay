@@ -1,6 +1,7 @@
 // The engine's side of the sync transport (Syncthing): telling it what to share, asking it
 // who's connected and what other PCs want, and remembering the answers between ticks.
 
+import { forWorld, type Logger } from '../logger'
 import { activePeersFor, type AppConfig, type Peer, type WorldConfig } from './config'
 import {
   sortConnectionAttempts,
@@ -17,7 +18,7 @@ export interface TransportPollerContext {
   stagingFolder: (worldId: string) => string
   createInviteCode: () => string
   persistConfig: () => Promise<void>
-  log: (message: string) => void
+  log: Logger
 }
 
 export class TransportPoller {
@@ -60,7 +61,7 @@ export class TransportPoller {
       this.transportError = null
     } catch (err) {
       this.transportError = String(err)
-      this.ctx.log(`transport config failed: ${String(err)}`)
+      this.ctx.log.error({ event: 'transport.config.failed', err }, 'transport config failed')
     }
   }
 
@@ -86,9 +87,13 @@ export class TransportPoller {
         // new save blobs can take longer than a request may wait, so that scan runs on its own.
         await syncthing.scan(worldId, 'events')
         this.worldsToRescan.delete(worldId)
-        void syncthing.scan(worldId).catch((err) => this.ctx.log(`transport rescan failed: ${String(err)}`))
+        void syncthing
+          .scan(worldId)
+          .catch((err) =>
+            this.ctx.log.warn({ event: 'transport.rescan.failed', worldId, err }, 'transport rescan failed'),
+          )
       } catch (err) {
-        this.ctx.log(`transport rescan failed: ${String(err)}`)
+        this.ctx.log.warn({ event: 'transport.rescan.failed', worldId, err }, 'transport rescan failed')
       }
     }
   }
@@ -140,7 +145,10 @@ export class TransportPoller {
           existing.sharedWith.push(...newFriendIds)
           await this.shareWorldFolder(existing)
           await this.ctx.persistConfig()
-          this.ctx.log(`world ${existing.name}: now also syncing with ${newFriendIds.join(', ')}`)
+          forWorld(this.ctx.log, existing).info(
+            { event: 'world.friends.added', deviceIds: newFriendIds },
+            `world ${existing.name}: now also syncing with ${newFriendIds.join(', ')}`,
+          )
         }
       } else {
         this.folderOffers.push({ ...offer, offeredBy: trustedOfferers.map((peer) => peer.deviceId) })

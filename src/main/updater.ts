@@ -4,6 +4,7 @@
 import { app, Notification } from 'electron'
 import electronUpdater from 'electron-updater'
 import { EventEmitter } from 'node:events'
+import type { Logger } from './logger'
 
 const { autoUpdater } = electronUpdater
 
@@ -32,7 +33,7 @@ export class Updater extends EventEmitter {
   state: UpdateState = { status: app.isPackaged ? 'idle' : 'disabled' }
 
   constructor(
-    log: (msg: string) => void,
+    log: Logger,
     private readonly auto: AutoInstall,
   ) {
     super()
@@ -40,9 +41,9 @@ export class Updater extends EventEmitter {
     autoUpdater.autoDownload = true
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.logger = {
-      info: (m: unknown) => log(`[updater] ${String(m)}`),
-      warn: (m: unknown) => log(`[updater] ${String(m)}`),
-      error: (m: unknown) => log(`[updater] ${String(m)}`),
+      info: (m: unknown) => log.info({ event: 'updater.output' }, String(m)),
+      warn: (m: unknown) => log.warn({ event: 'updater.output' }, String(m)),
+      error: (m: unknown) => log.error({ event: 'updater.output' }, String(m)),
       debug: () => {},
     }
     autoUpdater.on('checking-for-update', () => this.set({ status: 'checking' }))

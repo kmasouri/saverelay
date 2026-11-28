@@ -2,6 +2,8 @@
 // crash — stops what was started, newest first, then leaves. A stuck step is
 // cut off so it can't keep the app (and the sync program) alive.
 
+import type { Logger } from './logger'
+
 export interface ShutdownStep {
   name: string
   run: () => Promise<void> | void
@@ -18,7 +20,7 @@ export interface Shutdown {
   readonly finished: boolean
 }
 
-export function createShutdown(exit: (code: number) => void, log: (msg: string) => void): Shutdown {
+export function createShutdown(exit: (code: number) => void, log: Logger): Shutdown {
   const steps: ShutdownStep[] = []
   let running: Promise<void> | null = null
   let finished = false
@@ -30,9 +32,13 @@ export function createShutdown(exit: (code: number) => void, log: (msg: string) 
     )
     try {
       const result = await Promise.race([Promise.resolve().then(step.run), timeout])
-      if (result === 'timeout') log(`Shutdown: gave up waiting for ${step.name} after ${step.timeoutMs} ms`)
+      if (result === 'timeout')
+        log.warn(
+          { event: 'shutdown.step.timed_out', step: step.name, timeoutMs: step.timeoutMs },
+          `Shutdown: gave up waiting for ${step.name} after ${step.timeoutMs} ms`,
+        )
     } catch (err) {
-      log(`Shutdown: ${step.name} failed: ${err instanceof Error ? err.message : String(err)}`)
+      log.error({ event: 'shutdown.step.failed', step: step.name, err }, `Shutdown: ${step.name} failed`)
     } finally {
       clearTimeout(timer)
     }
@@ -42,13 +48,19 @@ export function createShutdown(exit: (code: number) => void, log: (msg: string) 
     add: (step) => void steps.push(step),
     run(code, beforeExit) {
       running ??= (async () => {
-        log(`Shutting down${code ? ` after an error (code ${code})` : ''}`)
+        log.info(
+          { event: 'shutdown.started', code },
+          `Shutting down${code ? ` after an error (code ${code})` : ''}`,
+        )
         for (const step of [...steps].reverse()) await stop(step)
         finished = true
         try {
           beforeExit?.()
         } catch (err) {
-          log(`Shutdown: ${err instanceof Error ? err.message : String(err)}`)
+          log.error(
+            { event: 'shutdown.before_exit.failed', err },
+            'Shutdown: showing the last message failed',
+          )
         }
         exit(code)
       })()

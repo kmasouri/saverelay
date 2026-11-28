@@ -15,6 +15,7 @@ import {
   type Resolution,
 } from '../../core/reconcile'
 import type { FileEntry, SyncEvent } from '../../core/types'
+import { forWorld, type Logger } from '../logger'
 import { applySnapshot, recoverJournal } from './applier'
 import { describeClockOffset, isClockFarOff } from './clockWarning'
 import type { WorldConfig } from './config'
@@ -34,7 +35,7 @@ export interface WorldSyncContext {
   settleMs: number
   /** How long a change must stay the same before it's captured. */
   stableMs: number
-  log: (message: string) => void
+  log: Logger
   notify: (title: string, body: string) => void
   buildPublicKeyMap: () => Map<string, string>
   learnPeerNames: (events: SyncEvent[]) => Promise<void>
@@ -102,7 +103,10 @@ export class WorldSyncer {
       await this.reconcile(world, session, resolution, events)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      this.ctx.log(`world ${world.name}: ${message}`)
+      forWorld(this.ctx.log, world).error(
+        { event: 'world.sync.failed', err },
+        `world ${world.name}: ${message}`,
+      )
       setStatus(runtime, 'error', message)
       this.notifyOnce(runtime, `error-${message}`, `${world.name}: sync problem`, message)
     }
@@ -119,7 +123,10 @@ export class WorldSyncer {
     // Forget what the folder held, so it's looked at afresh.
     state.liveSig = null
     state.liveContentId = null
-    this.ctx.log(`world ${world.name}: rolled back an interrupted update`)
+    forWorld(this.ctx.log, world).warn(
+      { event: 'world.rolled_back' },
+      `world ${world.name}: rolled back an interrupted update`,
+    )
     this.ctx.notify(world.name, 'An interrupted update was rolled back. Your previous saves are intact.')
   }
 
@@ -240,7 +247,10 @@ export class WorldSyncer {
     state.basis = [event.id]
     state.initialized = true
     state.lastCaptureAt = this.ctx.now()
-    this.ctx.log(`world ${world.name}: published ${files.length} file(s) as ${shortContentId(contentId)}`)
+    forWorld(this.ctx.log, world).info(
+      { event: 'world.published', contentId, versionId: event.id, files: files.length },
+      `world ${world.name}: published ${files.length} file(s) as ${shortContentId(contentId)}`,
+    )
   }
 
   /** Tells this PC's user when their choice lost to a friend's made without knowing of it. */
@@ -414,7 +424,13 @@ export class WorldSyncer {
       contentId: accepted.contentId,
       versionIds: accepted.versionIds,
     })
-    this.ctx.log(
+    forWorld(this.ctx.log, world).info(
+      {
+        event: 'world.applied',
+        contentId: accepted.contentId,
+        versionIds: accepted.versionIds,
+        from: accepted.deviceNames,
+      },
       `world ${world.name}: applied ${shortContentId(accepted.contentId)} from ${accepted.deviceNames.join(', ')}`,
     )
     setStatus(runtime, 'up-to-date')

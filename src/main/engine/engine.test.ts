@@ -5,6 +5,7 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } fr
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pino } from 'pino'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { encodeInvite, newIdentity } from '../../core/identity'
 import { Engine } from './engine'
@@ -128,7 +129,7 @@ async function makeDevice(name: string, letter: string): Promise<Device> {
     syncthing: net.syncthingFor(stId(letter)),
     detector: { running: async () => running },
     notify: (t, b) => notes.push(`${name}: ${t}: ${b}`),
-    log: () => {},
+    log: pino({ level: 'silent' }),
     now: () => clock,
     clockOffset: async () => clockOffsets[letter.toLowerCase()] ?? 0,
     settleMs: 1000,

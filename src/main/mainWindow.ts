@@ -1,13 +1,14 @@
 // SaveRelay's one window. Closing it only hides it: the app keeps running in the tray.
 
 import { BrowserWindow, shell } from 'electron'
+import type { Logger } from './logger'
 
 export interface MainWindowOptions {
   icon: string
   preloadPath: string
   /** The built page to load, unless the dev server's address is given in ELECTRON_RENDERER_URL. */
   pageFile: string
-  log: (message: string) => void
+  log: Logger
 }
 
 export class MainWindow {
@@ -82,7 +83,10 @@ export class MainWindow {
     })
     window.webContents.on('will-navigate', (event) => event.preventDefault())
     window.webContents.on('render-process-gone', (_event, details) => {
-      this.options.log(`Window stopped (${details.reason})`)
+      this.options.log.warn(
+        { event: 'window.gone', reason: details.reason, exitCode: details.exitCode },
+        `Window stopped (${details.reason})`,
+      )
       if (details.reason !== 'clean-exit' && !window.isDestroyed()) window.reload()
     })
     if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL)

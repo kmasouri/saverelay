@@ -26,7 +26,7 @@ const STATE_PUSH_DELAY_MS = 150
 const ENGINE_STOP_TIMEOUT_MS = 10_000
 const here = dirname(fileURLToPath(import.meta.url))
 
-const logger = createLogger(join(app.getPath('userData'), 'logs'))
+const logger = createLogger(join(app.getPath('userData'), 'logs'), app.getVersion())
 // Every exit goes through here; startup registers what to stop as it starts it.
 // A clean quit ends with app.quit() so the updater still installs a downloaded update on the way out.
 const shutdown = createShutdown((code) => (code ? app.exit(code) : app.quit()), logger.log)
@@ -38,7 +38,7 @@ const shutdown = createShutdown((code) => (code ? app.exit(code) : app.quit()), 
  */
 function fatal(message: string, err: unknown): void {
   if (shutdown.started) return
-  logger.log(`${message}: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`)
+  logger.log.fatal({ event: 'app.fatal', err }, message)
   void shutdown.run(1, () => {
     const choice = dialog.showMessageBoxSync({
       type: 'error',
@@ -59,7 +59,7 @@ if (!app.requestSingleInstanceLock()) {
   process.on('uncaughtException', (err) => fatal('SaveRelay hit an error and has to close', err))
   // Rejections are logged, not fatal: background work already reports its own failures in the UI.
   process.on('unhandledRejection', (err) =>
-    logger.log(`Unhandled rejection: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`),
+    logger.log.error({ event: 'app.unhandled_rejection', err }, 'Unhandled rejection'),
   )
   main().catch((err) => fatal('SaveRelay could not start', err))
 }
@@ -70,7 +70,10 @@ async function main(): Promise<void> {
 
   const dataDir = app.getPath('userData')
   const log = logger.log
-  log(`SaveRelay ${app.getVersion()} starting on ${process.platform}-${process.arch}`)
+  log.info(
+    { event: 'app.started', platform: process.platform, arch: process.arch },
+    `SaveRelay ${app.getVersion()} starting on ${process.platform}-${process.arch}`,
+  )
   const crashedLastTime = markAppRunning(dataDir, log, shutdown)
 
   const resources = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources')
@@ -113,7 +116,7 @@ async function main(): Promise<void> {
     safe: () => engine.isSafeToRestart(),
     before: () => {
       if (!mainWindow.isVisible()) writeFileSync(restartHiddenMarker, '')
-      log('[updater] installing automatically')
+      log.info({ event: 'updater.installing' }, 'Installing the update automatically')
     },
   })
   const startHidden = process.argv.includes('--hidden') || existsSync(restartHiddenMarker)
