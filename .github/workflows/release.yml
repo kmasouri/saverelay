@@ -108,23 +108,23 @@ jobs:
 
           # 1. Starts cleanly and quits leaving nothing running.
           Start-Process -FilePath $exe -ArgumentList "--hidden"
-          if (-not (Wait-Log "Syncthing started as")) { Fail "App did not start Syncthing" }
+          if (-not (Wait-Log '"event":"syncthing.started"')) { Fail "App did not start Syncthing" }
           Start-Sleep -Seconds 5
-          if (Select-String -Path $log -Pattern "failed|exited unexpectedly" -Quiet) { Fail "Errors in startup log" }
+          if (Select-String -Path $log -Pattern '"level":"(error|fatal)"' -Quiet) { Fail "Errors in startup log" }
           Start-Process -FilePath $exe -ArgumentList "--quit"
           if (-not (Wait-AllStopped)) { Fail "Quitting left SaveRelay or Syncthing running" }
 
           # 2. After a hard kill leaves Syncthing behind, the next start takes over and quits cleanly.
           Remove-Item $log
           Start-Process -FilePath $exe -ArgumentList "--hidden"
-          if (-not (Wait-Log "Syncthing started as")) { Fail "App did not start Syncthing the second time" }
+          if (-not (Wait-Log '"event":"syncthing.started"')) { Fail "App did not start Syncthing the second time" }
           Get-Process -Name "SaveRelay" | Stop-Process -Force
           Start-Sleep -Seconds 3
           if (-not (Get-Process -Name "syncthing" -ErrorAction SilentlyContinue)) { Fail "Expected Syncthing to outlive the killed app" }
           Start-Process -FilePath $exe -ArgumentList "--hidden"
-          if (-not (Wait-Log "stopped a copy left running")) { Fail "App did not take over from the leftover Syncthing" }
-          for ($i = 0; $i -lt 30 -and @(Select-String -Path $log -Pattern "Syncthing started as").Count -lt 2; $i++) { Start-Sleep -Seconds 2 }
-          if (@(Select-String -Path $log -Pattern "Syncthing started as").Count -lt 2) { Fail "App did not start Syncthing after taking over" }
+          if (-not (Wait-Log '"event":"syncthing.leftover.stopped"')) { Fail "App did not take over from the leftover Syncthing" }
+          for ($i = 0; $i -lt 30 -and @(Select-String -Path $log -Pattern '"event":"syncthing.started"').Count -lt 2; $i++) { Start-Sleep -Seconds 2 }
+          if (@(Select-String -Path $log -Pattern '"event":"syncthing.started"').Count -lt 2) { Fail "App did not start Syncthing after taking over" }
           Start-Process -FilePath $exe -ArgumentList "--quit"
           if (-not (Wait-AllStopped)) { Fail "Quitting after a takeover left something running" }
           Show-Log
