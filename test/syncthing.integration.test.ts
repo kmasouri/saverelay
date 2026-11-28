@@ -93,8 +93,8 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
     dump = async () =>
       JSON.stringify(
         {
-          a: a.engine.snapshot().worlds,
-          b: b.engine.snapshot().worlds,
+          a: a.engine.buildSnapshot().worlds,
+          b: b.engine.buildSnapshot().worlds,
           aTree: await listTree(join(root, 'Alice', 'data', 'staging')),
           bTree: await listTree(join(root, 'Bob', 'data', 'staging')),
           bSaves: await listTree(b.saves),
@@ -102,13 +102,13 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
         null,
         1,
       )
-    await a.engine.addPeer(b.engine.invite())
-    await b.engine.addPeer(a.engine.invite())
+    await a.engine.addPeer(b.engine.createInviteCode())
+    await b.engine.addPeer(a.engine.createInviteCode())
     await a.st.ensureDevice(b.st.myId, 'Bob', [`tcp://127.0.0.1:${b.port}`])
     await b.st.ensureDevice(a.st.myId, 'Alice', [`tcp://127.0.0.1:${a.port}`])
     await a.engine.start(1000)
     await b.engine.start(1000)
-    await until('devices to connect', async () => a.engine.snapshot().peers[0]?.connected === true)
+    await until('devices to connect', async () => a.engine.buildSnapshot().peers[0]?.connected === true)
     await until(
       'Alice to record when she last saw Bob',
       async () => ((await a.st.lastSeen())[b.st.myId] ?? 0) > 0,
@@ -127,8 +127,8 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
       sharedWith: [bobId],
     })
 
-    await until('Bob to see the invitation', async () => b.engine.snapshot().invitations.length === 1)
-    const inv = b.engine.snapshot().invitations[0]
+    await until('Bob to see the invitation', async () => b.engine.buildSnapshot().invitations.length === 1)
+    const inv = b.engine.buildSnapshot().invitations[0]
     expect(inv.label).toBe('Test World')
     await b.engine.joinWorld(inv.folderId, {
       name: inv.label,
@@ -153,7 +153,7 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
       async () => (await readFile(join(a.saves, 'world.sav'), 'utf8')) === 'bob-progress-2',
     )
 
-    const { groups } = await a.engine.history(a.engine.snapshot().worlds[0].id)
+    const { groups } = await a.engine.loadHistory(a.engine.buildSnapshot().worlds[0].id)
     expect(groups.map((g) => g.contributions[0].deviceName)).toEqual(['Bob', 'Alice'])
   })
 
@@ -195,19 +195,19 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
     dump = async () =>
       JSON.stringify(
         {
-          aPeers: a.engine.snapshot().peers,
-          bRequests: b.engine.snapshot().friendRequests,
-          bPending: b.engine.snapshot().pendingDevices,
+          aPeers: a.engine.buildSnapshot().peers,
+          bRequests: b.engine.buildSnapshot().friendRequests,
+          bPending: b.engine.buildSnapshot().pendingDevices,
         },
         null,
         1,
       )
 
     // Only Alice adds Bob. Her connection attempt carries her invite as its name.
-    await a.engine.addPeer(b.engine.invite())
+    await a.engine.addPeer(b.engine.createInviteCode())
     await a.st.ensureDevice(b.st.myId, 'Bob', [`tcp://127.0.0.1:${b.port}`])
     await until('Bob to get a friend request from Alice', async () =>
-      b.engine.snapshot().friendRequests.some((r) => r.name === 'Alice'),
+      b.engine.buildSnapshot().friendRequests.some((r) => r.name === 'Alice'),
     )
 
     await b.engine.acceptFriendRequest(a.st.myId)
@@ -215,9 +215,10 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
     await until(
       'Alice and Bob to connect',
       async () =>
-        a.engine.snapshot().peers[0]?.connected === true && b.engine.snapshot().peers[0]?.connected === true,
+        a.engine.buildSnapshot().peers[0]?.connected === true &&
+        b.engine.buildSnapshot().peers[0]?.connected === true,
     )
-    expect(b.engine.snapshot().peers.map((p) => p.name)).toEqual(['Alice'])
+    expect(b.engine.buildSnapshot().peers.map((p) => p.name)).toEqual(['Alice'])
   })
 
   it('takes over from a copy left running by a crashed app', { timeout: 120_000 }, async () => {

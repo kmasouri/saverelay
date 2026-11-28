@@ -153,7 +153,7 @@ async function rounds(n = 8): Promise<void> {
   }
 }
 
-const world = (d: Device) => d.engine.snapshot().worlds[0]
+const world = (d: Device) => d.engine.buildSnapshot().worlds[0]
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'saverelay-'))
@@ -168,7 +168,7 @@ beforeEach(async () => {
   }
   // Explicit pairwise trust: everyone pastes everyone else's invite.
   for (const x of Object.values(devices))
-    for (const y of Object.values(devices)) if (x !== y) await x.engine.addPeer(y.engine.invite())
+    for (const y of Object.values(devices)) if (x !== y) await x.engine.addPeer(y.engine.createInviteCode())
 
   await writeSave(devices.a, 'world.a7s', 'v0', 1_000)
   await writeSave(devices.b, 'world.a7s', 'bob-old-unrelated', 500)
@@ -184,7 +184,7 @@ beforeEach(async () => {
   })
   await rounds(2)
   for (const d of [devices.b, devices.c]) {
-    const inv = d.engine.snapshot().invitations
+    const inv = d.engine.buildSnapshot().invitations
     expect(inv).toHaveLength(1)
     await d.engine.joinWorld(inv[0].folderId, {
       name: inv[0].label,
@@ -214,7 +214,7 @@ describe('three friends sharing one world', () => {
     }
     clock += 11 * 60_000
     await rounds(2)
-    const { graph, groups } = await devices.a.engine.history(world(devices.a).id)
+    const { graph, groups } = await devices.a.engine.loadHistory(world(devices.a).id)
     expect(graph.nodes.filter((n) => !n.cleared)).toHaveLength(5)
     expect(graph.nodes.some((n) => n.cleared)).toBe(true)
     for (const d of Object.values(devices)) {
@@ -253,7 +253,7 @@ describe('three friends sharing one world', () => {
     expect(await readSave(devices.a)).toBe('v1-bob')
     expect(await readSave(devices.c)).toBe('v1-bob')
     // Applying remote content never re-publishes it.
-    const { groups } = await devices.a.engine.history(world(devices.a).id)
+    const { groups } = await devices.a.engine.loadHistory(world(devices.a).id)
     expect(groups).toHaveLength(2)
     expect(groups[0].contributions.map((c) => c.deviceName)).toEqual(['Bob'])
     expect(groups[0].availableOn.map((d) => d.deviceName).sort()).toEqual(['Alice', 'Bob', 'Cara'])
@@ -262,7 +262,7 @@ describe('three friends sharing one world', () => {
   it('identical saves from all three deduplicate into one version with three contributors', async () => {
     for (const d of Object.values(devices)) await writeSave(d, 'world.a7s', 'session-end', 3_000)
     await rounds()
-    const { groups } = await devices.a.engine.history(world(devices.a).id)
+    const { groups } = await devices.a.engine.loadHistory(world(devices.a).id)
     expect(groups[0].contributions.map((c) => c.deviceName).sort()).toEqual(['Alice', 'Bob', 'Cara'])
     for (const d of Object.values(devices)) expect(world(d).status).toBe('up-to-date')
   })
@@ -313,7 +313,7 @@ describe('three friends sharing one world', () => {
       expect(world(d).status).toBe('up-to-date')
     }
     // Bob's branch survives in history and in his backups.
-    const { groups } = await devices.b.engine.history(world(devices.b).id)
+    const { groups } = await devices.b.engine.loadHistory(world(devices.b).id)
     expect(groups.some((g) => g.contributions.some((c) => c.deviceName === 'Bob'))).toBe(true)
   })
 
@@ -366,25 +366,25 @@ describe('three friends sharing one world', () => {
       { name: 'Bob', percent: 60 },
       { name: 'Cara', percent: 0 },
     ])
-    expect(devices.a.engine.uploadingTo()).toEqual({ names: ['Bob', 'Cara'], percent: null })
+    expect(devices.a.engine.summarizeUploads()).toEqual({ names: ['Bob', 'Cara'], percent: null })
     net.offline.add(stId('C'))
     net.need.delete(stId('B'))
     await rounds(1)
-    expect(devices.a.engine.uploadingTo()).toEqual({ names: [], percent: null })
+    expect(devices.a.engine.summarizeUploads()).toEqual({ names: [], percent: null })
   })
 
   it('is only safe to restart for an update when nothing would be interrupted', async () => {
     await rounds()
-    expect(devices.a.engine.safeToRestart()).toBe(true)
+    expect(devices.a.engine.isSafeToRestart()).toBe(true)
     devices.a.running.add('anno1800.exe')
     await rounds(1)
-    expect(devices.a.engine.safeToRestart()).toBe(false)
+    expect(devices.a.engine.isSafeToRestart()).toBe(false)
     devices.a.running.clear()
     await rounds()
-    expect(devices.a.engine.safeToRestart()).toBe(true)
+    expect(devices.a.engine.isSafeToRestart()).toBe(true)
     net.need.set(stId('B'), 100)
     await rounds(1)
-    expect(devices.a.engine.safeToRestart()).toBe(false)
+    expect(devices.a.engine.isSafeToRestart()).toBe(false)
   })
 
   it('a stale device coming back does not roll back shared progress', async () => {
@@ -399,13 +399,13 @@ describe('three friends sharing one world', () => {
   })
 
   it('restore re-activates an earlier version as a new attributed event', async () => {
-    const first = (await devices.a.engine.history(world(devices.a).id)).groups[0]
+    const first = (await devices.a.engine.loadHistory(world(devices.a).id)).groups[0]
     await writeSave(devices.a, 'world.a7s', 'v1', 2_000)
     await rounds()
-    await devices.b.engine.restore(world(devices.b).id, first.contentId)
+    await devices.b.engine.restoreVersion(world(devices.b).id, first.contentId)
     await rounds()
     for (const d of Object.values(devices)) expect(await readSave(d)).toBe('v0')
-    const { groups } = await devices.c.engine.history(world(devices.c).id)
+    const { groups } = await devices.c.engine.loadHistory(world(devices.c).id)
     const restored = groups.find((g) => g.contentId === first.contentId)!
     expect(restored.contributions.map((c) => `${c.deviceName}:${c.reason}`)).toEqual([
       'Alice:import',
@@ -435,18 +435,18 @@ describe('friend requests', () => {
   it('turns a connection that carries a matching invite into a request, and accepting adds the friend', async () => {
     attempt(devices.a, stId('Z'), stranger('DefectiveWombat'))
     await rounds(1)
-    expect(devices.a.engine.snapshot().friendRequests.map((r) => r.name)).toEqual(['DefectiveWombat'])
+    expect(devices.a.engine.buildSnapshot().friendRequests.map((r) => r.name)).toEqual(['DefectiveWombat'])
     expect(await devices.a.engine.acceptFriendRequest(stId('Z'))).toBe('DefectiveWombat')
-    expect(devices.a.engine.snapshot().peers.map((p) => p.name)).toContain('DefectiveWombat')
+    expect(devices.a.engine.buildSnapshot().peers.map((p) => p.name)).toContain('DefectiveWombat')
     await rounds(1)
-    expect(devices.a.engine.snapshot().friendRequests).toEqual([])
+    expect(devices.a.engine.buildSnapshot().friendRequests).toEqual([])
   })
 
   it("doesn't trust an invite that belongs to a different PC than the one connecting", async () => {
     attempt(devices.a, stId('Y'), stranger('Impostor', stId('Z')))
     await rounds(1)
-    expect(devices.a.engine.snapshot().friendRequests).toEqual([])
-    expect(devices.a.engine.snapshot().pendingDevices.map((d) => d.deviceId)).toEqual([stId('Y')])
+    expect(devices.a.engine.buildSnapshot().friendRequests).toEqual([])
+    expect(devices.a.engine.buildSnapshot().pendingDevices.map((d) => d.deviceId)).toEqual([stId('Y')])
   })
 
   it('keeps ignored and unfriended people quiet until you add them again', async () => {
@@ -455,15 +455,15 @@ describe('friend requests', () => {
     await rounds(1)
     await devices.a.engine.ignoreFriendRequest(stId('Z'))
     await rounds(1)
-    expect(devices.a.engine.snapshot().friendRequests).toEqual([])
+    expect(devices.a.engine.buildSnapshot().friendRequests).toEqual([])
     await devices.a.engine.addPeer(code)
-    expect(devices.a.engine.snapshot().peers.map((p) => p.name)).toContain('Pest')
+    expect(devices.a.engine.buildSnapshot().peers.map((p) => p.name)).toContain('Pest')
 
     const bob = devices.a.engine.config.peers.find((p) => p.name === 'Bob')!
     await devices.a.engine.removePeer(bob.deviceId)
-    attempt(devices.a, bob.syncthingId, devices.b.engine.invite())
+    attempt(devices.a, bob.syncthingId, devices.b.engine.createInviteCode())
     await rounds(1)
-    expect(devices.a.engine.snapshot().friendRequests).toEqual([])
-    expect(devices.a.engine.snapshot().pendingDevices).toEqual([])
+    expect(devices.a.engine.buildSnapshot().friendRequests).toEqual([])
+    expect(devices.a.engine.buildSnapshot().pendingDevices).toEqual([])
   })
 })

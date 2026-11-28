@@ -1,0 +1,450 @@
+// Keeping one shared save in step with the group. Every tick, per world:
+//   game running  -> freeze; incoming content stays staged, never touches the live folder
+//   game exited   -> wait for writes to settle, capture changed saves as a signed snapshot
+//   idle          -> resolve shared history with the group policy and apply the accepted
+//                    continuation (backed up + journaled) when its content is fully staged
+
+import { stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import { contentIdOf } from '../../core/manifest'
+import {
+  latestDecisions,
+  overruledDecisions,
+  resolveAcceptedVersion,
+  type Candidate,
+  type Resolution,
+} from '../../core/reconcile'
+import type { FileEntry, SyncEvent } from '../../core/types'
+import { applySnapshot, recoverJournal } from './applier'
+import { describeClockOffset, isClockFarOff } from './clockWarning'
+import type { WorldConfig } from './config'
+import type { DataFolders } from './dataFolders'
+import { isGameRunning } from './process'
+import { scanFolder, type Scan } from './scanner'
+import type { WorldStore } from './store'
+import { setStatus, type WorldRuntime, type WorldSession, type WorldState } from './worldSession'
+
+/** What syncing a world needs from the rest of the engine. */
+export interface WorldSyncContext {
+  /** This PC's device id. */
+  myDeviceId: string
+  folders: DataFolders
+  now: () => number
+  /** How long after the game closes before its saves are read. */
+  settleMs: number
+  /** How long a change must stay the same before it's captured. */
+  stableMs: number
+  log: (message: string) => void
+  notify: (title: string, body: string) => void
+  buildPublicKeyMap: () => Map<string, string>
+  learnPeerNames: (events: SyncEvent[]) => Promise<void>
+  isAnyFriendOnline: (world: WorldConfig) => boolean
+  checkClock: () => Promise<number | null>
+  recordEvent: (store: WorldStore, body: Record<string, unknown>) => Promise<SyncEvent>
+}
+
+type AutoResolved = Extract<Resolution, { state: 'auto-resolved' }>
+
+/** How many unverifiable records are listed as warnings. */
+const MAX_WARNINGS_SHOWN = 5
+/** How many automatic decisions this PC remembers having recorded. */
+const DECISIONS_REMEMBERED = 50
+/** In the download speed estimate, how much the previous speed and the newest reading each count. */
+const PREVIOUS_SPEED_WEIGHT = 0.7
+const NEWEST_SPEED_WEIGHT = 0.3
+
+/** The start of a content id, enough to tell versions apart in the log. */
+export const shortContentId = (contentId: string): string => contentId.slice(0, 12)
+
+export class WorldSyncer {
+  constructor(private readonly ctx: WorldSyncContext) {}
+
+  /** One step of keeping a world in sync, run every tick. Problems are shown on the world, not thrown. */
+  async syncWorld(world: WorldConfig, session: WorldSession, runningProcesses: Set<string>): Promise<void> {
+    const { state, runtime } = session
+    const now = this.ctx.now()
+    try {
+      await this.rollBackInterruptedUpdate(world, state)
+      if (!(await isFolder(world.localPath))) {
+        setStatus(runtime, 'error', `Save folder not found: ${world.localPath}`)
+        return
+      }
+
+      const publicKeys = this.ctx.buildPublicKeyMap()
+      let { events, resolution } = await this.readSharedHistory(world, session, publicKeys)
+
+      if (isGameRunning(runningProcesses, world.processNames)) {
+        this.showGameRunning(world, session, now)
+        return
+      }
+      if (state.playing) {
+        // The game has just closed.
+        state.playing = false
+        state.exitedAt = now
+      }
+      if (now - state.exitedAt < this.ctx.settleMs) {
+        setStatus(runtime, 'playing', 'Waiting for the game to finish writing saves.')
+        return
+      }
+
+      // 1. Capture local changes once the folder has been stable for a while.
+      const scan = await scanFolder(world.localPath, world.include, world.exclude)
+      if (scan.sig !== state.liveSig) {
+        if (!this.haveChangesSettled(session, scan.sig, now)) return
+        const result = await this.captureLocalChanges(world, session, scan)
+        if (result === 'files-still-changing') return
+        ;({ events } = await session.store.loadEvents(publicKeys))
+        resolution = resolveAcceptedVersion(events)
+        runtime.resolution = resolution
+      }
+
+      // 2. Follow the version the group accepted.
+      await this.reconcile(world, session, resolution, events)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      this.ctx.log(`world ${world.name}: ${message}`)
+      setStatus(runtime, 'error', message)
+      this.notifyOnce(runtime, `error-${message}`, `${world.name}: sync problem`, message)
+    }
+  }
+
+  /** If an update was cut off part-way (a crash or power cut), puts the previous saves back. */
+  private async rollBackInterruptedUpdate(world: WorldConfig, state: WorldState): Promise<void> {
+    const rolledBack = await recoverJournal(
+      this.ctx.folders.journalFile(world.id),
+      world.include,
+      world.exclude,
+    )
+    if (!rolledBack) return
+    // Forget what the folder held, so it's looked at afresh.
+    state.liveSig = null
+    state.liveContentId = null
+    this.ctx.log(`world ${world.name}: rolled back an interrupted update`)
+    this.ctx.notify(world.name, 'An interrupted update was rolled back. Your previous saves are intact.')
+  }
+
+  /** Loads the group's history and works out what it means for this PC. */
+  private async readSharedHistory(
+    world: WorldConfig,
+    session: WorldSession,
+    publicKeys: Map<string, string>,
+  ): Promise<{ events: SyncEvent[]; resolution: Resolution }> {
+    const { state, runtime } = session
+    const { events, rejected } = await session.store.loadEvents(publicKeys)
+    await this.ctx.learnPeerNames(events)
+    runtime.warnings = rejected.slice(0, MAX_WARNINGS_SHOWN)
+    const resolution = resolveAcceptedVersion(events)
+    runtime.resolution = resolution
+    runtime.pendingUpdate = 'accepted' in resolution && resolution.accepted.contentId !== state.liveContentId
+    this.updateOverruledNotice(world, session, events)
+    return { events, resolution }
+  }
+
+  /** While the game runs, its saves are left alone; a friend's newer save waits until it closes. */
+  private showGameRunning(world: WorldConfig, session: WorldSession, now: number): void {
+    const { state, runtime } = session
+    if (!state.playing) {
+      // The game has just started.
+      state.playing = true
+      state.sessionBasis = [...state.basis]
+      if (runtime.pendingUpdate) {
+        this.notifyOnce(
+          runtime,
+          `launch-race-${now}`,
+          world.name,
+          'The game started before the latest shared save was applied. Quit to the desktop to receive it.',
+        )
+      }
+    }
+    setStatus(runtime, 'playing', runtime.pendingUpdate ? 'An update is queued for when you quit.' : '')
+  }
+
+  /**
+   * True once a change in the live folder has looked the same for a while. A new change
+   * starts the wait over.
+   */
+  private haveChangesSettled(session: WorldSession, scanSig: string, now: number): boolean {
+    const { state, runtime } = session
+    if (state.pendingSig !== scanSig) {
+      state.pendingSig = scanSig
+      state.pendingSince = now
+      setStatus(runtime, 'pending-update', 'Waiting for save files to settle.')
+      return false
+    }
+    return now - state.pendingSince >= this.ctx.stableMs
+  }
+
+  /**
+   * Copies the live saves into the store and, when they're new, publishes them as a version.
+   * Gives up if a file changes while it's being copied, so a half-written save is never shared.
+   */
+  private async captureLocalChanges(
+    world: WorldConfig,
+    session: WorldSession,
+    scan: Scan,
+  ): Promise<'recorded' | 'files-still-changing'> {
+    const { state, store } = session
+    const files: FileEntry[] = []
+    for (const file of scan.files) {
+      const stored = await store.putFile(join(world.localPath, ...file.path.split('/')))
+      if (stored.size !== file.size) return this.startSettlingAgain(state)
+      files.push({ path: file.path, size: stored.size, sha256: stored.sha256, mtimeMs: file.mtimeMs })
+    }
+    // A save that changed while we copied it would be a torn snapshot; try again later.
+    const after = await scanFolder(world.localPath, world.include, world.exclude)
+    if (after.sig !== scan.sig) return this.startSettlingAgain(state)
+
+    const contentId = contentIdOf(world.id, files)
+    if (contentId !== state.liveContentId) {
+      // A PC that joined to receive doesn't publish the saves it had before; it takes the group's.
+      const shouldPublish = files.length > 0 && (state.initialized || world.mode === 'contribute')
+      if (shouldPublish) await this.publishVersion(world, session, contentId, files)
+      state.liveContentId = contentId
+    }
+    state.liveSig = scan.sig
+    state.pendingSig = null
+    return 'recorded'
+  }
+
+  /** Forgets the change being waited on, so it has to settle again before it's captured. */
+  private startSettlingAgain(state: WorldState): 'files-still-changing' {
+    state.pendingSig = null
+    return 'files-still-changing'
+  }
+
+  /** Shares captured saves with the group as a new signed version. */
+  private async publishVersion(
+    world: WorldConfig,
+    session: WorldSession,
+    contentId: string,
+    files: FileEntry[],
+  ): Promise<void> {
+    const { state, store } = session
+    // Checked now, not earlier: what counts is the clock the saves were just written with.
+    const clockOffsetMs = await this.ctx.checkClock()
+    if (clockOffsetMs !== null && isClockFarOff(clockOffsetMs)) {
+      this.ctx.notify(
+        world.name,
+        `Your PC's clock is ${describeClockOffset(clockOffsetMs)}. This save's time was corrected, but fix the clock in Windows: Settings › Time & language › Date & time › Sync now.`,
+      )
+    }
+    const event = await this.ctx.recordEvent(store, {
+      kind: 'capture',
+      contentId,
+      files,
+      parents: state.basis,
+      reason: state.initialized ? 'local' : 'import',
+      // Already checked just above; undefined (couldn't check) is left out of the note.
+      clockOffsetMs: clockOffsetMs ?? undefined,
+    })
+    state.basis = [event.id]
+    state.initialized = true
+    state.lastCaptureAt = this.ctx.now()
+    this.ctx.log(`world ${world.name}: published ${files.length} file(s) as ${shortContentId(contentId)}`)
+  }
+
+  /** Tells this PC's user when their choice lost to a friend's made without knowing of it. */
+  private updateOverruledNotice(world: WorldConfig, session: WorldSession, events: SyncEvent[]): void {
+    const { state, runtime } = session
+    const myOverruledChoices = overruledDecisions(events).filter(
+      (overruled) =>
+        overruled.decision.deviceId === this.ctx.myDeviceId && overruled.decision.basis === 'user',
+    )
+    const notDismissed = myOverruledChoices.filter(
+      (overruled) => !state.dismissedOverrules.includes(overruled.decision.id),
+    )
+    runtime.overruled = notDismissed.at(-1) ?? null
+    if (runtime.overruled) {
+      this.notifyOnce(
+        runtime,
+        `overruled-${runtime.overruled.decision.id}`,
+        world.name,
+        `${runtime.overruled.by.deviceName} picked a different save at about the same time as you. Everyone continues from theirs; yours stays in history.`,
+      )
+    }
+  }
+
+  /** Brings the live folder to the version the group accepted, or shows why it can't yet. */
+  private async reconcile(
+    world: WorldConfig,
+    session: WorldSession,
+    resolution: Resolution,
+    events: SyncEvent[],
+  ): Promise<void> {
+    const { state, runtime } = session
+    if (resolution.state === 'empty') {
+      const waitingForFirstSave = world.mode === 'receive' && !state.initialized
+      setStatus(
+        runtime,
+        'up-to-date',
+        waitingForFirstSave ? 'Waiting for a shared save from a friend.' : 'No shared saves yet.',
+      )
+      return
+    }
+    if (resolution.state === 'conflict') {
+      runtime.pendingUpdate = false
+      setStatus(runtime, 'conflict', `${resolution.candidates.length} competing versions need a choice.`)
+      this.notifyOnce(
+        runtime,
+        `conflict-${resolution.headIds.join(',')}`,
+        `${world.name}: choose a version`,
+        'Friends continued this save separately. Open SaveRelay to pick which continuation to keep. Both are preserved.',
+      )
+      return
+    }
+
+    if (resolution.state === 'auto-resolved') await this.recordAutomaticDecision(session, resolution, events)
+
+    const accepted = resolution.accepted
+    if (accepted.contentId === state.liveContentId) {
+      // The live folder already holds it.
+      state.basis = accepted.versionIds
+      state.initialized = true
+      runtime.pendingUpdate = false
+      setStatus(runtime, 'up-to-date')
+      return
+    }
+
+    runtime.pendingUpdate = true
+    const missingFiles = await findMissingFiles(session.store, accepted.files)
+    if (missingFiles.length) {
+      this.showDownloadProgress(world, runtime, accepted, missingFiles)
+      return
+    }
+    await this.applyAcceptedVersion(world, session, accepted)
+  }
+
+  /** Records, once per conflict, the choice the group's rule made, so changing the rule later can't reopen it. */
+  private async recordAutomaticDecision(
+    session: WorldSession,
+    resolution: AutoResolved,
+    events: SyncEvent[],
+  ): Promise<void> {
+    const { state, store } = session
+    const conflictKey = resolution.headIds.join(',')
+    const alreadyRecorded = events.some(
+      (event) =>
+        event.kind === 'decision' &&
+        event.deviceId === this.ctx.myDeviceId &&
+        [...event.candidates].sort().join(',') === conflictKey,
+    )
+    if (alreadyRecorded || state.decided.includes(conflictKey)) return
+    await this.ctx.recordEvent(store, {
+      kind: 'decision',
+      candidates: resolution.headIds,
+      selected: resolution.accepted.versionIds[0],
+      basis: resolution.policy.policy,
+      seen: latestDecisions(events),
+    })
+    state.decided = [...state.decided.slice(-DECISIONS_REMEMBERED), conflictKey]
+  }
+
+  /** Shows how much of the accepted version has arrived, and whether anyone's online to send the rest. */
+  private showDownloadProgress(
+    world: WorldConfig,
+    runtime: WorldRuntime,
+    accepted: Candidate,
+    missingFiles: FileEntry[],
+  ): void {
+    const friendOnline = this.ctx.isAnyFriendOnline(world)
+    const totalBytes = sumFileSizes(accepted.files)
+    const haveBytes = totalBytes - sumFileSizes(missingFiles)
+    setStatus(
+      runtime,
+      'waiting-for-peer',
+      friendOnline ? 'Downloading the latest save.' : 'Paused until a friend is online.',
+    )
+    runtime.download = {
+      haveBytes,
+      totalBytes,
+      fromDeviceIds: accepted.deviceIds.filter((deviceId) => deviceId !== this.ctx.myDeviceId),
+      savedAt: accepted.modifiedAt,
+      paused: !friendOnline,
+      etaSeconds: this.estimateSecondsLeft(runtime, accepted.contentId, haveBytes, totalBytes, friendOnline),
+    }
+  }
+
+  /** Seconds left at a smoothed recent speed, or null when there's nothing to go on. */
+  private estimateSecondsLeft(
+    runtime: WorldRuntime,
+    contentId: string,
+    haveBytes: number,
+    totalBytes: number,
+    moving: boolean,
+  ): number | null {
+    const now = this.ctx.now()
+    const previous = runtime.downloadSample
+    let bytesPerSecond = 0
+    if (previous && previous.contentId === contentId && now > previous.at) {
+      const latestSpeed = Math.max(0, haveBytes - previous.haveBytes) / ((now - previous.at) / 1000)
+      bytesPerSecond = previous.rate
+        ? previous.rate * PREVIOUS_SPEED_WEIGHT + latestSpeed * NEWEST_SPEED_WEIGHT
+        : latestSpeed
+    }
+    runtime.downloadSample = { contentId, at: now, haveBytes, rate: bytesPerSecond }
+    return moving && bytesPerSecond > 0 ? Math.ceil((totalBytes - haveBytes) / bytesPerSecond) : null
+  }
+
+  /** Replaces the live saves with the accepted version, backing up what was there first. */
+  private async applyAcceptedVersion(
+    world: WorldConfig,
+    session: WorldSession,
+    accepted: Candidate,
+  ): Promise<void> {
+    const { state, runtime, store } = session
+    setStatus(runtime, 'pending-update', 'Applying the latest shared save.')
+    await applySnapshot({
+      root: world.localPath,
+      files: accepted.files,
+      store,
+      include: world.include,
+      exclude: world.exclude,
+      backupDir: this.ctx.folders.newBackupFolder(world.id, 'before-update', this.ctx.now()),
+      journalPath: this.ctx.folders.journalFile(world.id),
+    })
+    const scan = await scanFolder(world.localPath, world.include, world.exclude)
+    state.liveSig = scan.sig
+    state.liveContentId = accepted.contentId
+    state.basis = accepted.versionIds
+    state.initialized = true
+    state.lastAppliedAt = this.ctx.now()
+    runtime.pendingUpdate = false
+    await this.ctx.recordEvent(store, {
+      kind: 'applied',
+      contentId: accepted.contentId,
+      versionIds: accepted.versionIds,
+    })
+    this.ctx.log(
+      `world ${world.name}: applied ${shortContentId(accepted.contentId)} from ${accepted.deviceNames.join(', ')}`,
+    )
+    setStatus(runtime, 'up-to-date')
+  }
+
+  /** Shows a notification unless one with this key was already shown for this world. */
+  private notifyOnce(runtime: WorldRuntime, key: string, title: string, body: string): void {
+    if (runtime.notified.has(key)) return
+    runtime.notified.add(key)
+    this.ctx.notify(title, body)
+  }
+}
+
+async function isFolder(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/** The files of a version this PC hasn't received yet. */
+async function findMissingFiles(store: WorldStore, files: FileEntry[]): Promise<FileEntry[]> {
+  const missing: FileEntry[] = []
+  for (const file of files) {
+    if (!(await store.hasObject(file.sha256, file.size))) missing.push(file)
+  }
+  return missing
+}
+
+function sumFileSizes(files: FileEntry[]): number {
+  return files.reduce((total, file) => total + file.size, 0)
+}

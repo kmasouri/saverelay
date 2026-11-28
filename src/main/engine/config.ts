@@ -77,3 +77,8 @@ function defaultName(): string {
 export function saveConfig(path: string, cfg: AppConfig): Promise<void> {
   return writeJsonAtomic(path, cfg)
 }
+
+/** Friends (not removed) a world is shared with. */
+export function activePeersFor(peers: Peer[], world: WorldConfig): Peer[] {
+  return peers.filter((peer) => !peer.removed && world.sharedWith.includes(peer.deviceId))
+}

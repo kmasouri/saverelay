@@ -162,7 +162,7 @@ async function main(): Promise<void> {
   const restartHiddenMarker = join(dataDir, 'restart-hidden')
   const updater = new Updater(log, {
     enabled: () => !!engine.config.autoUpdate,
-    safe: () => engine.safeToRestart(),
+    safe: () => engine.isSafeToRestart(),
     before: () => {
       if (!win?.isVisible()) writeFileSync(restartHiddenMarker, '')
       log('[updater] installing automatically')
@@ -232,13 +232,13 @@ async function main(): Promise<void> {
   // ---- friends still downloading from this PC --------------------------------
 
   const uploadWarning = (): string | null => {
-    const u = engine.uploadingTo()
+    const u = engine.summarizeUploads()
     return u.names.length ? uploadingLine(u.names, u.percent) : null
   }
 
   /** Quitting from the tray asks first while a friend still needs a save only this PC may have. */
   async function confirmQuit(): Promise<void> {
-    const { names } = engine.uploadingTo()
+    const { names } = engine.summarizeUploads()
     if (names.length) {
       const { response } = await dialog.showMessageBox({
         type: 'warning',
@@ -276,7 +276,7 @@ async function main(): Promise<void> {
   const buildTrayMenu = (): void => {
     const warning = uploadWarning()
     tray.setToolTip(warning ? `SaveRelay\n${warning}. Keep SaveRelay open.` : 'SaveRelay')
-    const snap = engine.snapshot()
+    const snap = engine.buildSnapshot()
     const worldItems = snap.worlds.map((w) => ({
       label: `${w.name}: ${w.status.replace(/-/g, ' ')}`,
       enabled: false,
@@ -300,7 +300,7 @@ async function main(): Promise<void> {
 
   let pushTimer: NodeJS.Timeout | null = null
   const fullState = () => ({
-    ...engine.snapshot(),
+    ...engine.buildSnapshot(),
     app: { version: app.getVersion(), packaged: app.isPackaged, logFile: logger.file, crashedLastTime },
     update: updater.state,
   })
@@ -323,7 +323,7 @@ async function main(): Promise<void> {
   }
   const handlers: Record<string, (...args: unknown[]) => unknown> = {
     getState: () => fullState(),
-    discover: () => engine.discover(),
+    discover: () => engine.discoverSaves(),
     pickFolder: async () => {
       const res = await dialog.showOpenDialog(win!, {
         properties: ['openDirectory'],
@@ -339,7 +339,7 @@ async function main(): Promise<void> {
       })
       return res.canceled ? null : basename(res.filePaths[0])
     },
-    folderWarnings: (p) => engine.folderWarnings(str(p)),
+    folderWarnings: (p) => engine.listFolderWarnings(str(p)),
     setDeviceName: (name) => engine.setDeviceName(str(name, 64)),
     setStartAtLogin: async (enabled) => {
       await engine.setStartAtLogin(enabled === true)
@@ -363,8 +363,8 @@ async function main(): Promise<void> {
       ),
     chooseCandidate: (id, contentId) => engine.chooseCandidate(str(id, 64), str(contentId, 64)),
     dismissOverruled: (id, decisionId) => engine.dismissOverruled(str(id, 64), str(decisionId, 64)),
-    restore: (id, contentId) => engine.restore(str(id, 64), str(contentId, 64)),
-    history: (id) => engine.history(str(id, 64)),
+    restore: (id, contentId) => engine.restoreVersion(str(id, 64), str(contentId, 64)),
+    history: (id) => engine.loadHistory(str(id, 64)),
     openPath: async (p) => {
       const path = str(p)
       const allowed = path.startsWith(dataDir) || engine.config.worlds.some((w) => w.localPath === path)
@@ -380,7 +380,7 @@ async function main(): Promise<void> {
         res.filePath,
         JSON.stringify(
           {
-            ...(await engine.diagnostics()),
+            ...(await engine.buildDiagnostics()),
             app: app.getVersion(),
             update: updater.state,
             log: logger.recent(),
