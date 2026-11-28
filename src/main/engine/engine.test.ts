@@ -117,6 +117,9 @@ let devices: Record<'a' | 'b' | 'c', Device>
 /** How far each device's clock is behind real time; null = can't check. */
 const clockOffsets: Record<string, number | null> = {}
 const notes: string[] = []
+/** Every device's log lines, each with the device's name. */
+const logs: Record<string, unknown>[] = []
+const logged = (device: string, event: string) => logs.filter((l) => l.device === device && l.event === event)
 
 async function makeDevice(name: string, letter: string): Promise<Device> {
   const dataDir = join(root, name, 'data')
@@ -129,7 +132,7 @@ async function makeDevice(name: string, letter: string): Promise<Device> {
     syncthing: net.syncthingFor(stId(letter)),
     detector: { running: async () => running },
     notify: (t, b) => notes.push(`${name}: ${t}: ${b}`),
-    log: pino({ level: 'silent' }),
+    log: pino({ base: { device: name } }, { write: (line: string) => void logs.push(JSON.parse(line)) }),
     now: () => clock,
     clockOffset: async () => clockOffsets[letter.toLowerCase()] ?? 0,
     settleMs: 1000,
@@ -161,6 +164,7 @@ beforeEach(async () => {
   net = new FakeNet()
   clock = 1_700_000_000_000
   notes.length = 0
+  logs.length = 0
   for (const k of Object.keys(clockOffsets)) delete clockOffsets[k]
   devices = {
     a: await makeDevice('Alice', 'A'),
@@ -258,6 +262,13 @@ describe('three friends sharing one world', () => {
     expect(groups).toHaveLength(2)
     expect(groups[0].contributions.map((c) => c.deviceName)).toEqual(['Bob'])
     expect(groups[0].availableOn.map((d) => d.deviceName).sort()).toEqual(['Alice', 'Bob', 'Cara'])
+    // Each status change is logged once, from where it was.
+    const changes = logged('Alice', 'world.status.changed')
+    expect(changes.at(-1)).toMatchObject({ to: 'up-to-date', world: 'The Betrayers' })
+    for (const [i, change] of changes.entries()) {
+      if (i) expect(change.from).toBe(changes[i - 1].to)
+    }
+    expect(logged('Alice', 'world.applied')).toContainEqual(expect.objectContaining({ from: ['Bob'] }))
   })
 
   it('identical saves from all three deduplicate into one version with three contributors', async () => {
@@ -305,6 +316,11 @@ describe('three friends sharing one world', () => {
     await rounds()
     for (const d of Object.values(devices)) expect(world(d).status).toBe('conflict')
     expect(notes.some((n) => n.includes('choose a version'))).toBe(true)
+    // Logged once each, however many ticks the conflict lasts.
+    for (const d of Object.values(devices)) {
+      expect(logged(d.name, 'world.conflict.found')).toHaveLength(1)
+      expect(logged(d.name, 'world.status.changed').filter((l) => l.to === 'conflict')).toHaveLength(1)
+    }
 
     const cara = world(devices.a).conflict!.find((c) => c.deviceNames.includes('Cara'))!
     await devices.a.engine.chooseCandidate(world(devices.a).id, cara.contentId)
@@ -331,6 +347,9 @@ describe('three friends sharing one world', () => {
     net.offline.clear()
     await rounds()
     for (const d of Object.values(devices)) expect(await readSave(d)).toBe('cara-newer')
+    expect(logs).toContainEqual(
+      expect.objectContaining({ event: 'world.conflict.auto_resolved', policy: 'latest-modified' }),
+    )
     // Switching back to "ask" later must not resurrect the resolved conflict.
     await devices.a.engine.setPolicy(world(devices.a).id, 'ask')
     await rounds()

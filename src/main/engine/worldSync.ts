@@ -62,6 +62,34 @@ export class WorldSyncer {
 
   /** One step of keeping a world in sync, run every tick. Problems are shown on the world, not thrown. */
   async syncWorld(world: WorldConfig, session: WorldSession, runningProcesses: Set<string>): Promise<void> {
+    const { runtime } = session
+    const before = { status: runtime.status, detail: runtime.detail }
+    await this.syncStep(world, session, runningProcesses)
+    if (runtime.status === before.status && runtime.detail === before.detail) return
+    const { download } = runtime
+    forWorld(this.ctx.log, world)[runtime.status === 'error' ? 'warn' : 'info'](
+      {
+        event: 'world.status.changed',
+        from: before.status,
+        to: runtime.status,
+        detail: runtime.detail,
+        ...(runtime.status === 'waiting-for-peer' &&
+          download && {
+            haveBytes: download.haveBytes,
+            totalBytes: download.totalBytes,
+            fromDeviceIds: download.fromDeviceIds,
+            paused: download.paused,
+          }),
+      },
+      `world ${world.name}: ${runtime.status}${runtime.detail ? ` (${runtime.detail})` : ''}`,
+    )
+  }
+
+  private async syncStep(
+    world: WorldConfig,
+    session: WorldSession,
+    runningProcesses: Set<string>,
+  ): Promise<void> {
     const { state, runtime } = session
     const now = this.ctx.now()
     try {
@@ -161,6 +189,10 @@ export class WorldSyncer {
           world.name,
           'The game started before the latest shared save was applied. Quit to the desktop to receive it.',
         )
+        forWorld(this.ctx.log, world).warn(
+          { event: 'world.update.missed_launch' },
+          `world ${world.name}: the game started before the latest shared save was applied`,
+        )
       }
     }
     setStatus(runtime, 'playing', runtime.pendingUpdate ? 'An update is queued for when you quit.' : '')
@@ -230,6 +262,10 @@ export class WorldSyncer {
     // Checked now, not earlier: what counts is the clock the saves were just written with.
     const clockOffsetMs = await this.ctx.checkClock()
     if (clockOffsetMs !== null && isClockFarOff(clockOffsetMs)) {
+      forWorld(this.ctx.log, world).warn(
+        { event: 'clock.far_off', clockOffsetMs },
+        `This PC's clock is ${describeClockOffset(clockOffsetMs)}`,
+      )
       this.ctx.notify(
         world.name,
         `Your PC's clock is ${describeClockOffset(clockOffsetMs)}. This save's time was corrected, but fix the clock in Windows: Settings › Time & language › Date & time › Sync now.`,
@@ -264,12 +300,19 @@ export class WorldSyncer {
       (overruled) => !state.dismissedOverrules.includes(overruled.decision.id),
     )
     runtime.overruled = notDismissed.at(-1) ?? null
-    if (runtime.overruled) {
+    const { overruled } = runtime
+    if (
+      overruled &&
       this.notifyOnce(
         runtime,
-        `overruled-${runtime.overruled.decision.id}`,
+        `overruled-${overruled.decision.id}`,
         world.name,
-        `${runtime.overruled.by.deviceName} picked a different save at about the same time as you. Everyone continues from theirs; yours stays in history.`,
+        `${overruled.by.deviceName} picked a different save at about the same time as you. Everyone continues from theirs; yours stays in history.`,
+      )
+    ) {
+      forWorld(this.ctx.log, world).info(
+        { event: 'world.choice.overruled', decisionId: overruled.decision.id, by: overruled.by.deviceName },
+        `world ${world.name}: ${overruled.by.deviceName} picked a different save at about the same time`,
       )
     }
   }
@@ -294,16 +337,28 @@ export class WorldSyncer {
     if (resolution.state === 'conflict') {
       runtime.pendingUpdate = false
       setStatus(runtime, 'conflict', `${resolution.candidates.length} competing versions need a choice.`)
-      this.notifyOnce(
+      const notified = this.notifyOnce(
         runtime,
         `conflict-${resolution.headIds.join(',')}`,
         `${world.name}: choose a version`,
         'Friends continued this save separately. Open SaveRelay to pick which continuation to keep. Both are preserved.',
       )
+      if (notified) {
+        forWorld(this.ctx.log, world).warn(
+          {
+            event: 'world.conflict.found',
+            headIds: resolution.headIds,
+            contentIds: resolution.candidates.map((candidate) => candidate.contentId),
+            ...(resolution.note && { note: resolution.note }),
+          },
+          `world ${world.name}: ${resolution.candidates.length} competing versions need a choice`,
+        )
+      }
       return
     }
 
-    if (resolution.state === 'auto-resolved') await this.recordAutomaticDecision(session, resolution, events)
+    if (resolution.state === 'auto-resolved')
+      await this.recordAutomaticDecision(world, session, resolution, events)
 
     const accepted = resolution.accepted
     if (accepted.contentId === state.liveContentId) {
@@ -326,6 +381,7 @@ export class WorldSyncer {
 
   /** Records, once per conflict, the choice the group's rule made, so changing the rule later can't reopen it. */
   private async recordAutomaticDecision(
+    world: WorldConfig,
     session: WorldSession,
     resolution: AutoResolved,
     events: SyncEvent[],
@@ -347,6 +403,15 @@ export class WorldSyncer {
       seen: latestDecisions(events),
     })
     state.decided = [...state.decided.slice(-DECISIONS_REMEMBERED), conflictKey]
+    forWorld(this.ctx.log, world).info(
+      {
+        event: 'world.conflict.auto_resolved',
+        policy: resolution.policy.policy,
+        headIds: resolution.headIds,
+        contentId: resolution.accepted.contentId,
+      },
+      `world ${world.name}: the "${resolution.policy.policy}" rule picked ${shortContentId(resolution.accepted.contentId)}`,
+    )
   }
 
   /** Shows how much of the accepted version has arrived, and whether anyone's online to send the rest. */
@@ -436,11 +501,12 @@ export class WorldSyncer {
     setStatus(runtime, 'up-to-date')
   }
 
-  /** Shows a notification unless one with this key was already shown for this world. */
-  private notifyOnce(runtime: WorldRuntime, key: string, title: string, body: string): void {
-    if (runtime.notified.has(key)) return
+  /** Shows a notification unless one with this key was already shown for this world. Returns whether it was shown. */
+  private notifyOnce(runtime: WorldRuntime, key: string, title: string, body: string): boolean {
+    if (runtime.notified.has(key)) return false
     runtime.notified.add(key)
     this.ctx.notify(title, body)
+    return true
   }
 }
 

@@ -6,6 +6,7 @@ import { writeFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type { Policy } from '../core/types'
 import type { Engine, NewWorldInput } from './engine/engine'
+import type { Logger } from './logger'
 import type { MainWindow } from './mainWindow'
 import type { Updater } from './updater'
 
@@ -14,7 +15,7 @@ export interface IpcDeps {
   updater: Updater
   mainWindow: MainWindow
   dataDir: string
-  logger: { file: string; recent: () => unknown[] }
+  logger: { log: Logger; file: string; recent: () => unknown[] }
   /** Everything the page shows. */
   getState: () => unknown
   /** Called after each action, so the page sees its result. */
@@ -39,13 +40,19 @@ function isFromOurPage(event: IpcMainInvokeEvent): boolean {
 export function registerIpcHandlers(deps: IpcDeps): void {
   const handlers = createHandlers(deps)
   ipcMain.handle('sr:invoke', async (event, name: unknown, ...args: unknown[]) => {
-    if (!isFromOurPage(event) || typeof name !== 'string' || !Object.hasOwn(handlers, name))
+    if (!isFromOurPage(event) || typeof name !== 'string' || !Object.hasOwn(handlers, name)) {
+      deps.logger.log.warn(
+        { event: 'ipc.call.refused', call: String(name).slice(0, 64), from: event.senderFrame?.url },
+        'Refused a call from the page',
+      )
       throw new Error('Not allowed')
+    }
     try {
       const result = await handlers[name](...args)
       deps.afterEachCall()
       return { ok: true, result }
     } catch (err) {
+      deps.logger.log.warn({ event: 'ipc.call.failed', call: name, err }, `${name} failed`)
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })

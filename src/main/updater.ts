@@ -47,23 +47,26 @@ export class Updater extends EventEmitter {
       debug: () => {},
     }
     autoUpdater.on('checking-for-update', () => this.set({ status: 'checking' }))
-    autoUpdater.on('update-available', (info) =>
-      this.set({ status: 'downloading', version: info.version, progress: 0 }),
-    )
+    autoUpdater.on('update-available', (info) => {
+      log.info({ event: 'updater.available', version: info.version }, `Update ${info.version} found`)
+      this.set({ status: 'downloading', version: info.version, progress: 0 })
+    })
     autoUpdater.on('update-not-available', () => this.set({ status: 'up-to-date', checkedAt: Date.now() }))
     autoUpdater.on('download-progress', (p) =>
       this.set({ ...this.state, status: 'downloading', progress: Math.round(p.percent) }),
     )
     autoUpdater.on('update-downloaded', (info) => {
+      log.info({ event: 'updater.downloaded', version: info.version }, `Update ${info.version} downloaded`)
       this.set({ status: 'ready', version: info.version, checkedAt: Date.now() })
       const body = this.auto.enabled()
         ? `Version ${info.version} installs once you're not playing and nobody is downloading from you.`
         : `Version ${info.version} installs the next time SaveRelay restarts.`
       new Notification({ title: 'SaveRelay update ready', body }).show()
     })
-    autoUpdater.on('error', (err) =>
-      this.set({ status: 'error', error: err?.message ?? String(err), checkedAt: Date.now() }),
-    )
+    autoUpdater.on('error', (err) => {
+      log.error({ event: 'updater.failed', err }, 'Update failed')
+      this.set({ status: 'error', error: err?.message ?? String(err), checkedAt: Date.now() })
+    })
   }
 
   private set(state: UpdateState): void {
