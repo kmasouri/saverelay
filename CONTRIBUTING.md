@@ -74,6 +74,7 @@ The tests check every game file: the format, the path rules, that names are uniq
 ```sh
 npm ci
 npm run typecheck
+npm run format   # formats the code with Prettier; CI checks it
 npm test
 npm run dev      # runs the app
 ```
