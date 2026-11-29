@@ -1,9 +1,5 @@
 # SaveRelay repository instructions
 
-<!-- postman-cli:installation:start -->
-Postman CLI is installed on this device, and can be used for API Engineering work.
-<!-- postman-cli:installation:end -->
-
 ## Versioning and releases
 
 - Follow [Semantic Versioning 2.0.0](https://semver.org/) for app versions.
