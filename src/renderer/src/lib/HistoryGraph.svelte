@@ -152,14 +152,12 @@
           </div>
           {#if n.here.length}<span class="muted small">On this save: {onThisSave(n)}</span>{/if}
         </div>
-        <div class="row version-actions">
-          {#if storage.available}
+        {#if storage.available}
+          <div class="row version-actions">
             <span class="muted small">{bytes(storage.localBytes)} on this PC</span>
             {#if !n.latest}<button onclick={() => onrestore(n)}>Restore</button>{/if}
-          {:else}
-            <span class="muted small">Unavailable on this PC</span>
-          {/if}
-        </div>
+          </div>
+        {/if}
       </li>
     {/each}
   </ol>
