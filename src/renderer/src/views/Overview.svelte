@@ -141,7 +141,12 @@
   <section class="group" animate:move>
     <button class="group-head" aria-expanded={open} onclick={() => (toggled[g.gameId] = !open)}>
       <span class="chev" class:open aria-hidden="true">›</span>
-      <strong class="grow">{g.gameName}</strong>
+      <span class="row grow">
+        <strong>{g.gameName}</strong>
+        {#if ui.runningGameIds.includes(g.gameId)}
+          <StatusBadge status="playing" />
+        {/if}
+      </span>
       <span class="faint small"
         >{g.rows.length}
         {g.rows.length === 1 ? 'save' : 'saves'}{g.shared ? ` · ${g.shared} shared` : ''}</span
@@ -164,7 +169,9 @@
                         `Last played ${when(r.lastPlayedAt)} · with ${w.sharedWith.length} friend${w.sharedWith.length === 1 ? '' : 's'}${w.storageBytes !== null ? ` · ${bytes(w.storageBytes)}` : ''}`}</span
                 >
               </button>
-              <StatusBadge status={w.status} download={w.download} />
+              {#if w.status !== 'playing'}
+                <StatusBadge status={w.status} download={w.download} />
+              {/if}
             {:else}
               <div class="stack tight grow" title={r.found?.path}>
                 <strong class="ellipsis">{r.name}</strong>

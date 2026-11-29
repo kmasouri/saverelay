@@ -125,14 +125,19 @@
   <div class="stack tight grow">
     <div class="row">
       <h1 class="ellipsis">{world.name}</h1>
-      <StatusBadge status={world.status} download={world.download} />
+      {#if world.status !== 'playing'}
+        <StatusBadge status={world.status} download={world.download} />
+      {/if}
     </div>
     <p class="muted">
       {world.download
         ? downloadLine(world.download)
-        : world.detail ||
+        : (world.status !== 'playing' && world.detail) ||
           `${gameName} · shared with ${world.sharedWith.length} friend${world.sharedWith.length === 1 ? '' : 's'}`}
     </p>
+    {#if world.status === 'playing'}
+      <p class="muted">{world.detail || 'Save syncing is paused while the game is open.'}</p>
+    {/if}
   </div>
   <button onclick={() => act(() => call('openPath', world.localPath))}>Open folder</button>
 </header>

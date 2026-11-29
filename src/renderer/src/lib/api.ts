@@ -111,6 +111,7 @@ export interface AppState {
   friendRequests: { syncthingId: string; deviceId: string; name: string }[]
   invitations: { folderId: string; label: string; offeredBy: string[] }[]
   games: Game[]
+  runningGameIds: string[]
   worlds: World[]
   app: { version: string; packaged: boolean; logFile: string; crashedLastTime: boolean }
   update: UpdateState

@@ -83,6 +83,7 @@ export class Engine extends EventEmitter {
   private readonly now: () => number
   private nextTickTimer: NodeJS.Timeout | null = null
   private currentTick: Promise<void> | null = null
+  private runningProcesses = new Set<string>()
   /** The last check of this PC's clock against real time. */
   private lastClockCheck: { offsetMs: number; checkedAt: number } | null = null
 
@@ -159,6 +160,7 @@ export class Engine extends EventEmitter {
   private async runTick(): Promise<void> {
     await this.transport.poll()
     const runningProcesses = await this.listRunningProcesses()
+    this.runningProcesses = runningProcesses
     for (const world of this.appConfig.worlds) {
       const session = this.sessionFor(world.id)
       const stateBefore = JSON.stringify(session.state)
@@ -712,6 +714,7 @@ export class Engine extends EventEmitter {
       friendRequests: this.transport.friendRequests,
       folderOffers: this.transport.folderOffers,
       sessions: this.sessions,
+      runningProcesses: this.runningProcesses,
       now: () => this.now(),
       findPeer: (deviceId) => this.findPeer(deviceId),
       listUploadsForWorld: (worldId) => this.listUploadsForWorld(worldId),

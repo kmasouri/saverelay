@@ -7,6 +7,7 @@ import { DEFAULT_KEEP_VERSIONS } from '../../core/versionLimits'
 import { describeClockOffset, isClockFarOff } from './clockWarning'
 import type { AppConfig, Peer, WorldConfig } from './config'
 import type { FolderOffer, FriendRequest, PendingDevice } from './incomingRequests'
+import { isGameRunning } from './process'
 import type { WorldSession } from './worldSession'
 
 /** Everything the snapshot is built from. */
@@ -25,6 +26,7 @@ export interface SnapshotSources {
   friendRequests: FriendRequest[]
   folderOffers: FolderOffer[]
   sessions: Map<string, WorldSession>
+  runningProcesses: Set<string>
   now: () => number
   findPeer: (deviceId: string) => Peer | undefined
   listUploadsForWorld: (
@@ -33,8 +35,16 @@ export interface SnapshotSources {
 }
 
 export function assembleSnapshot(sources: SnapshotSources) {
-  const { config } = sources
+  const { config, runningProcesses } = sources
+  const runningGameIds = new Set<string>()
+  for (const game of GAMES) {
+    if (isGameRunning(runningProcesses, game.processNames)) runningGameIds.add(game.id)
+  }
+  for (const world of config.worlds) {
+    if (isGameRunning(runningProcesses, world.processNames)) runningGameIds.add(world.gameId)
+  }
   return {
+    runningGameIds: [...runningGameIds],
     device: {
       name: config.deviceName,
       nameChosen: !!config.nameChosen,
