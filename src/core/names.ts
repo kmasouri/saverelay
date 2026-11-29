@@ -4,9 +4,7 @@ export function joinNames(names: string[]): string {
   return `${names[0]} and ${names.length - 1} others`
 }
 
-/** "Ann is still downloading your save (62%)", or the plural without a percentage. */
-export function uploadingLine(names: string[], percent: number | null): string {
-  return names.length === 1
-    ? `${names[0]} is still downloading your save${percent === null ? '' : ` (${percent}%)`}`
-    : `${joinNames(names)} are still downloading your save`
+/** A friend’s PC hasn’t reported the latest save while its shared folder is still syncing. */
+export function waitingForLatestLine(names: string[]): string {
+  return `${joinNames(names)} ${names.length === 1 ? 'hasn’t' : 'haven’t'} confirmed the latest save yet`
 }

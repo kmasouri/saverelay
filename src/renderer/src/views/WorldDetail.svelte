@@ -8,6 +8,7 @@
     MAX_KEEP_VERSIONS,
     POLICY_LABEL,
     splitList,
+    waitingForLatestLine,
     when,
     type AppState,
     type Graph,
@@ -140,15 +141,18 @@
   <div class="card alert small">{w}</div>
 {/each}
 
-{#if world.uploading.length}
+{#if world.friendsWaitingForLatest.length}
   <section class="card alert stack tight">
-    <h2>
-      {world.uploading.length === 1 ? `${world.uploading[0].name} is` : 'Friends are'} still downloading your save.
-      Keep SaveRelay open.
-    </h2>
-    <p class="muted">If this PC goes offline first, they can't continue from your save until you're back.</p>
-    {#each world.uploading as u (u.name)}
-      <div class="row spread small"><span>{u.name}</span><span class="muted">{u.percent}%</span></div>
+    <h2>{waitingForLatestLine(world.friendsWaitingForLatest)}. Keep SaveRelay open.</h2>
+    <p class="muted">Going offline now may delay the latest save reaching them.</p>
+  </section>
+{/if}
+
+{#if world.historySync.length}
+  <section class="card stack tight">
+    <h2>Syncing shared history</h2>
+    {#each world.historySync as peer (peer.deviceId)}
+      <div class="row spread small"><span>{peer.name}</span><span class="muted">{peer.percent}%</span></div>
     {/each}
   </section>
 {/if}

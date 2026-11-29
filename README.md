@@ -31,7 +31,7 @@ git push --follow-tags   # Release workflow: build, smoke test, publish the upda
 2. **Share a save:** the Saves page lists saves found for every game in [`games/`](games), or pick any save folder with **Other game…**. Click **Share** and tick the friends who get it.
 3. **Join:** friends see an invitation, choose their *own* local save folder, and join. Their existing saves are backed up first.
 4. **Play normally.** While the game runs, nothing touches its save folder. After it exits and the files settle, changed saves are published. Incoming saves apply when the game is closed.
-5. **Stay online for a minute after playing.** Friends download your save straight from your PC. While someone is still downloading, the save's page, the Saves list and the tray icon say so, quitting from the tray asks first, and Windows shutdown is held up with a notification.
+5. **Stay online for a minute after playing.** Friends download saves directly from one another. If an online friend is still syncing and hasn’t confirmed the latest save, SaveRelay warns before you quit from the tray or shut down Windows. The save’s page also shows shared-history sync progress.
 
 Conflicts (two people continued independently) follow the group's policy:
 

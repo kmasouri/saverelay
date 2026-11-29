@@ -3,7 +3,7 @@
     bytes,
     call,
     downloadLine,
-    uploadingLine,
+    waitingForLatestLine,
     when,
     type AppState,
     type Discovered,
@@ -156,11 +156,8 @@
               <button class="open grow" title={w.localPath} onclick={() => go({ kind: 'world', id: w.id })}>
                 <strong class="ellipsis">{r.name}</strong>
                 <span class="muted small"
-                  >{w.uploading.length
-                    ? `${uploadingLine(
-                        w.uploading.map((u) => u.name),
-                        w.uploading.length === 1 ? w.uploading[0].percent : null,
-                      )} · keep SaveRelay open`
+                  >{w.friendsWaitingForLatest.length
+                    ? `${waitingForLatestLine(w.friendsWaitingForLatest)} · keep SaveRelay open`
                     : w.download
                       ? downloadLine(w.download)
                       : w.detail ||

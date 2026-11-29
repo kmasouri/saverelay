@@ -14,7 +14,13 @@ import {
   type Candidate,
   type Resolution,
 } from '../../core/reconcile'
-import type { FileEntry, SyncEvent } from '../../core/types'
+import {
+  compareEvents,
+  type AppliedEvent,
+  type CaptureEvent,
+  type FileEntry,
+  type SyncEvent,
+} from '../../core/types'
 import { forWorld, type Logger } from '../logger'
 import { applySnapshot, recoverJournal } from './applier'
 import { describeClockOffset, isClockFarOff } from './clockWarning'
@@ -123,8 +129,7 @@ export class WorldSyncer {
         const result = await this.captureLocalChanges(world, session, scan)
         if (result === 'files-still-changing') return
         ;({ events } = await session.store.loadEvents(publicKeys))
-        resolution = resolveAcceptedVersion(events)
-        runtime.resolution = resolution
+        resolution = this.updateResolution(session, events)
       }
 
       // 2. Follow the version the group accepted.
@@ -164,7 +169,7 @@ export class WorldSyncer {
     session: WorldSession,
     publicKeys: Map<string, string>,
   ): Promise<{ events: SyncEvent[]; resolution: Resolution }> {
-    const { state, runtime } = session
+    const { runtime } = session
     const { events, rejected } = await session.store.loadEvents(publicKeys)
     await this.ctx.learnPeerNames(events)
     runtime.warnings = rejected.slice(0, MAX_WARNINGS_SHOWN)
@@ -187,11 +192,26 @@ export class WorldSyncer {
         )
       }
     }
-    const resolution = resolveAcceptedVersion(events)
-    runtime.resolution = resolution
-    runtime.pendingUpdate = 'accepted' in resolution && resolution.accepted.contentId !== state.liveContentId
+    const resolution = this.updateResolution(session, events)
     this.updateOverruledNotice(world, session, events)
     return { events, resolution }
+  }
+
+  private updateResolution({ state, runtime }: WorldSession, events: SyncEvent[]): Resolution {
+    const resolution = resolveAcceptedVersion(events)
+    const reports = new Map<string, CaptureEvent | AppliedEvent>()
+    for (const event of events) {
+      // A restore records a choice. Applying the restore confirms that the files are in place.
+      if (event.kind !== 'capture' && event.kind !== 'applied') continue
+      const previous = reports.get(event.deviceId)
+      if (!previous || compareEvents(previous, event) < 0) reports.set(event.deviceId, event)
+    }
+    runtime.reportedContentIds = new Map(
+      Array.from(reports, ([deviceId, report]) => [deviceId, report.contentId]),
+    )
+    runtime.resolution = resolution
+    runtime.pendingUpdate = 'accepted' in resolution && resolution.accepted.contentId !== state.liveContentId
+    return resolution
   }
 
   /** While the game runs, its saves are left alone; a friend's newer save waits until it closes. */

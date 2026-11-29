@@ -4,7 +4,7 @@
 import type { Candidate, PolicySetting } from '../../../core/reconcile'
 import type { Policy, WorldStatus } from '../../../core/types'
 
-export { uploadingLine } from '../../../core/names'
+export { waitingForLatestLine } from '../../../core/names'
 export { DEFAULT_KEEP_VERSIONS, MAX_KEEP_VERSIONS } from '../../../core/versionLimits'
 export type { Graph, GraphNode } from '../../../core/graph'
 export type { Policy, WorldStatus }
@@ -29,8 +29,9 @@ export interface World {
   download: Download | null
   conflict: Candidate[] | null
   autoNote: string | null
-  /** Online friends still downloading a save from this PC, with how far along they are. */
-  uploading: { name: string; percent: number }[]
+  /** Online friends with shared-folder sync pending. */
+  historySync: { deviceId: string; name: string; percent: number }[]
+  friendsWaitingForLatest: string[]
   /** This PC's choice that lost to a friend's made at about the same time, until dismissed. */
   overruled: { decisionId: string; at: number; byName: string } | null
   acceptedContentId: string | null

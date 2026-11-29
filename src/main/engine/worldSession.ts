@@ -58,6 +58,8 @@ export interface WorldRuntime {
   detail: string
   warnings: string[]
   resolution: Resolution | null
+  /** The content each device last reported capturing or applying to its live folder. */
+  reportedContentIds: Map<string, string>
   pendingUpdate: boolean
   /** This PC's newest choice that lost to a friend's made at about the same time. */
   overruled: Overruled | null
@@ -67,7 +69,7 @@ export interface WorldRuntime {
   rejectedCount: number
 }
 
-/** A friend still downloading this world from this PC. */
+/** The sync transport’s estimate of a friend’s pending shared-folder bytes. */
 export interface Upload {
   /** Bytes they still need. */
   needBytes: number
@@ -84,7 +86,7 @@ export interface WorldSession {
   lastHousekeepingAt: number
   /** Space this world takes on this PC; null until first counted. */
   storageBytes: number | null
-  /** Friends still downloading from this PC, by their device id. */
+  /** Online friends with shared-folder bytes pending, by device id. */
   uploads: Map<string, Upload>
 }
 
@@ -114,6 +116,7 @@ export function createWorldRuntime(): WorldRuntime {
     detail: '',
     warnings: [],
     resolution: null,
+    reportedContentIds: new Map(),
     pendingUpdate: false,
     overruled: null,
     notified: new Set(),

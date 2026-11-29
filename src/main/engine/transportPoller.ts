@@ -184,7 +184,7 @@ export class TransportPoller {
     }
   }
 
-  /** Which online friends still need part of each world, so this PC isn't closed under them. */
+  /** Tracks shared-folder bytes still pending for each online friend. */
   async pollUploads(sessions: Map<string, WorldSession>): Promise<void> {
     const syncthing = this.ctx.syncthing
     for (const world of this.ctx.config.worlds) {

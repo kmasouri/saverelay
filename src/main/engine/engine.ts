@@ -39,13 +39,7 @@ import { WorldStore, writeJsonAtomic } from './store'
 import { FOLDER_PREFIX, type Syncthing } from './syncthing'
 import { TransportPoller } from './transportPoller'
 import { checkLocalFolder, cleanWorldInput, listFolderWarnings, type NewWorldInput } from './worldInput'
-import {
-  createWorldRuntime,
-  createWorldState,
-  type Upload,
-  type WorldSession,
-  type WorldState,
-} from './worldSession'
+import { createWorldRuntime, createWorldState, type WorldSession, type WorldState } from './worldSession'
 import { shortContentId, WorldSyncer } from './worldSync'
 
 export type { EngineSnapshot } from './snapshot'
@@ -324,21 +318,24 @@ export class Engine extends EventEmitter {
 
   // ---- uploads -------------------------------------------------------------
 
-  /** Friends still downloading a world from this PC, with how far along they are. */
-  private listUploadsForWorld(worldId: string): { deviceId: string; name: string; percent: number }[] {
-    const uploads = this.sessions.get(worldId)?.uploads ?? new Map<string, Upload>()
-    return [...uploads.entries()].map(([deviceId, upload]) => ({
+  /** Shared-folder progress and whether each syncing friend has reported the accepted save. */
+  private listUploadsForWorld(worldId: string) {
+    const session = this.sessions.get(worldId)
+    if (!session) return []
+    const { resolution, reportedContentIds } = session.runtime
+    const latest = resolution && 'accepted' in resolution ? resolution.accepted.contentId : null
+    return Array.from(session.uploads, ([deviceId, upload]) => ({
       deviceId,
       name: this.findPeer(deviceId)?.name ?? 'A friend',
       percent: Math.floor(((upload.peakBytes - upload.needBytes) / upload.peakBytes) * 100),
+      waitingForLatest: latest !== null && reportedContentIds.get(deviceId) !== latest,
     }))
   }
 
-  /** Everyone still downloading from this PC, across all worlds, for the tray and quit warnings. */
-  summarizeUploads(): { names: string[]; percent: number | null } {
-    const all = this.appConfig.worlds.flatMap((world) => this.listUploadsForWorld(world.id))
-    const names = [...new Set(all.map((upload) => upload.name))]
-    return { names, percent: all.length === 1 ? all[0].percent : null }
+  /** Online friends who may still need the latest save in at least one world. */
+  friendsWaitingForLatest(): string[] {
+    const uploads = this.appConfig.worlds.flatMap((world) => this.listUploadsForWorld(world.id))
+    return [...new Set(uploads.filter((upload) => upload.waitingForLatest).map((upload) => upload.name))]
   }
 
   // ---- friends -------------------------------------------------------------
@@ -466,7 +463,7 @@ export class Engine extends EventEmitter {
       const session = this.sessions.get(world.id)
       return session?.state.playing || ['playing', 'pending-update'].includes(session?.runtime.status ?? '')
     })
-    return !anyWorldBusy && this.summarizeUploads().names.length === 0
+    return !anyWorldBusy && this.friendsWaitingForLatest().length === 0
   }
 
   // ---- adding, changing and removing worlds -------------------------------------

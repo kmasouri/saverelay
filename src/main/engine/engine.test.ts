@@ -380,22 +380,47 @@ describe('three friends sharing one world', () => {
     expect(notes.some((n) => n.startsWith('Bob:') && n.includes('60 minutes ahead'))).toBe(true)
   })
 
-  it('shows who is still downloading from this PC, with progress, only while they are online', async () => {
+  it('keeps shared-history progress visible after friends capture or apply the latest save', async () => {
+    const { a: alice, b: bob, c: cara } = devices
+    const bobId = bob.engine.buildSnapshot().device.deviceId
+    const caraId = cara.engine.buildSnapshot().device.deviceId
     net.need.set(stId('B'), 1000)
     await rounds(1)
-    expect(world(devices.a).uploading).toEqual([{ name: 'Bob', percent: 0 }])
-    net.need.set(stId('B'), 400)
+    net.need.set(stId('B'), 810)
     net.need.set(stId('C'), 50)
-    await rounds(1)
-    expect(world(devices.a).uploading).toEqual([
-      { name: 'Bob', percent: 60 },
-      { name: 'Cara', percent: 0 },
+
+    // Bob publishes a new save and Alice receives it before Cara runs her next tick.
+    await writeSave(bob, 'world.a7s', 'bob-new', 2_000)
+    await bob.engine.tick()
+    clock += 2000
+    await bob.engine.tick()
+    await net.exchange()
+    await alice.engine.tick()
+    expect(await readSave(alice)).toBe('bob-new')
+    expect(world(alice).historySync).toEqual([
+      { deviceId: bobId, name: 'Bob', percent: 19 },
+      { deviceId: caraId, name: 'Cara', percent: 0 },
     ])
-    expect(devices.a.engine.summarizeUploads()).toEqual({ names: ['Bob', 'Cara'], percent: null })
+    expect(world(alice).friendsWaitingForLatest).toEqual(['Cara'])
+    expect(alice.engine.friendsWaitingForLatest()).toEqual(['Cara'])
+
+    await rounds(3)
+    expect(await readSave(cara)).toBe('bob-new')
+    expect(world(alice).historySync).toHaveLength(2)
+    expect(alice.engine.friendsWaitingForLatest()).toEqual([])
+    expect(alice.engine.isSafeToRestart()).toBe(true)
+
+    await writeSave(alice, 'world.a7s', 'alice-new', 3_000)
+    await alice.engine.tick()
+    clock += 2000
+    await alice.engine.tick()
+    expect(world(alice).friendsWaitingForLatest).toEqual(['Bob', 'Cara'])
+
     net.offline.add(stId('C'))
     net.need.delete(stId('B'))
-    await rounds(1)
-    expect(devices.a.engine.summarizeUploads()).toEqual({ names: [], percent: null })
+    await alice.engine.tick()
+    expect(world(alice).historySync).toEqual([])
+    expect(alice.engine.friendsWaitingForLatest()).toEqual([])
   })
 
   it('is only safe to restart for an update when nothing would be interrupted', async () => {
@@ -407,8 +432,11 @@ describe('three friends sharing one world', () => {
     devices.a.running.clear()
     await rounds()
     expect(devices.a.engine.isSafeToRestart()).toBe(true)
+    await writeSave(devices.a, 'world.a7s', 'v1', 2_000)
+    await devices.a.engine.tick()
+    clock += 2000
     net.need.set(stId('B'), 100)
-    await rounds(1)
+    await devices.a.engine.tick()
     expect(devices.a.engine.isSafeToRestart()).toBe(false)
   })
 

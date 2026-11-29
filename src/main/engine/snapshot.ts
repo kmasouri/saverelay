@@ -27,7 +27,9 @@ export interface SnapshotSources {
   sessions: Map<string, WorldSession>
   now: () => number
   findPeer: (deviceId: string) => Peer | undefined
-  listUploadsForWorld: (worldId: string) => { deviceId: string; name: string; percent: number }[]
+  listUploadsForWorld: (
+    worldId: string,
+  ) => { deviceId: string; name: string; percent: number; waitingForLatest: boolean }[]
 }
 
 export function assembleSnapshot(sources: SnapshotSources) {
@@ -90,6 +92,7 @@ function describeWorld(world: WorldConfig, sources: SnapshotSources) {
   const runtime = session?.runtime
   const state = session?.state
   const resolution = runtime?.resolution
+  const uploads = sources.listUploadsForWorld(world.id)
   const candidates: Candidate[] = resolution && resolution.state !== 'empty' ? resolution.candidates : []
   return {
     ...world,
@@ -118,7 +121,8 @@ function describeWorld(world: WorldConfig, sources: SnapshotSources) {
       resolution?.state === 'auto-resolved' || resolution?.state === 'conflict'
         ? (resolution.note ?? null)
         : null,
-    uploading: sources.listUploadsForWorld(world.id).map(({ name, percent }) => ({ name, percent })),
+    historySync: uploads.map(({ deviceId, name, percent }) => ({ deviceId, name, percent })),
+    friendsWaitingForLatest: uploads.filter((upload) => upload.waitingForLatest).map((upload) => upload.name),
     overruled: runtime?.overruled
       ? {
           decisionId: runtime.overruled.decision.id,
