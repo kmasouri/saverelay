@@ -140,15 +140,6 @@
                   >{ui.friendRequests.length + ui.pendingDevices.length}</span
                 >{/if}
             </button>
-            <button
-              class="nav"
-              class:active={route.kind === 'settings'}
-              onclick={() => go({ kind: 'settings' })}
-            >
-              <Icon name="settings" />
-              Settings
-              {#if ui.update.status === 'ready'}<span class="count">1</span>{/if}
-            </button>
           </nav>
 
           <div class="foot">
@@ -157,15 +148,30 @@
                 >Restart to update</button
               >
             {/if}
-            <div class="row small">
-              <span class="dot" class:on={ui.transport.ok}></span>
-              <span class="muted"
-                >{ui.transport.ok
-                  ? `${ui.peers.filter((p) => p.connected).length}/${ui.peers.length} friends online`
-                  : 'Sync offline'}</span
+            <div class="row spread">
+              <div class="stack tight">
+                <div class="row small">
+                  <span class="dot" class:on={ui.transport.ok}></span>
+                  <span class="muted"
+                    >{ui.transport.ok
+                      ? `${ui.peers.filter((p) => p.connected).length}/${ui.peers.length} friends online`
+                      : 'Sync offline'}</span
+                  >
+                </div>
+                <div class="faint small">v{ui.app.version}</div>
+              </div>
+              <button
+                class="nav settings-button"
+                class:active={route.kind === 'settings'}
+                aria-current={route.kind === 'settings' ? 'page' : undefined}
+                aria-label={ui.update.status === 'ready' ? 'Settings, update ready' : 'Settings'}
+                title="Settings"
+                onclick={() => go({ kind: 'settings' })}
               >
+                <Icon name="settings" />
+                {#if ui.update.status === 'ready'}<span class="update-dot" aria-hidden="true"></span>{/if}
+              </button>
             </div>
-            <div class="faint small">v{ui.app.version}</div>
           </div>
         </aside>
 
@@ -308,6 +314,22 @@
     flex-direction: column;
     gap: 8px;
     padding: 0 8px;
+  }
+  .settings-button {
+    position: relative;
+    justify-content: center;
+    flex: 0 0 36px;
+    height: 36px;
+    padding: 0;
+  }
+  .update-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ember);
   }
   .dot {
     width: 8px;
