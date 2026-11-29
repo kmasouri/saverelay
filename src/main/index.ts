@@ -113,6 +113,7 @@ async function main(): Promise<void> {
   const restartHiddenMarker = join(dataDir, 'restart-hidden')
   const updater = new Updater(log, {
     enabled: () => !!engine.config.autoUpdate,
+    betaEnabled: () => engine.config.betaUpdates === true,
     safe: () => engine.isSafeToRestart(),
     before: () => {
       if (!mainWindow.isVisible()) writeFileSync(restartHiddenMarker, '')

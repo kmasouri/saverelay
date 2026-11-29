@@ -92,6 +92,12 @@ function createHandlers({
       app.setLoginItemSettings({ openAtLogin: enabled === true, args: ['--hidden'] })
     },
     setAutoUpdate: (enabled) => engine.setAutoUpdate(enabled === true),
+    setBetaUpdates: async (enabled) => {
+      const saved = engine.setBetaUpdates(enabled === true)
+      updater.applyBetaPreference()
+      await saved
+      void updater.check()
+    },
     addPeer: (code) => engine.addPeer(requireString(code, 2048)),
     removePeer: (deviceId) => engine.removePeer(requireString(deviceId, 64)),
     addWorld: (input) => engine.addWorld(input as NewWorldInput),

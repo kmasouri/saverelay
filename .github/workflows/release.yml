@@ -3,6 +3,7 @@ name: Release
 # Push a tag like v0.1.2 (npm version patch && git push --follow-tags) to build the
 # Windows installer and publish it as a GitHub release of this repo. Installed copies
 # read that release feed and update themselves in the background.
+# Tags with a SemVer pre-release suffix publish to GitHub as pre-releases.
 # Manual runs build and test the installer without publishing.
 on:
   push:
@@ -144,6 +145,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          version=$(node -p 'require("./package.json").version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Release tag must match package.json version ($version)"
+            exit 1
+          fi
+          if [[ "${version%%+*}" == *-* ]]; then
+            release_flags=(--prerelease --latest=false)
+            update_note="Enable Participate in beta updates in Settings to receive pre-releases."
+          else
+            release_flags=(--latest)
+            update_note="Installed copies check for updates automatically."
+          fi
           gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.blockmap dist/latest.yml \
-            --repo "$GITHUB_REPOSITORY" --title "SaveRelay $GITHUB_REF_NAME" \
-            --notes "Windows installer: download SaveRelay-Setup-*.exe and run it. Installed copies update automatically."
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "SaveRelay $GITHUB_REF_NAME" "${release_flags[@]}" \
+            --notes "Windows installer: download SaveRelay-Setup-*.exe and run it. $update_note"

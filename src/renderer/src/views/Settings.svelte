@@ -63,6 +63,15 @@
     Install updates automatically
   </label>
   <p class="faint small">Only restarts when you're not playing.</p>
+  <label class="check">
+    <input
+      type="checkbox"
+      checked={ui.device.betaUpdates}
+      onchange={(e) => act(() => call('setBetaUpdates', e.currentTarget.checked))}
+    />
+    Participate in beta updates
+  </label>
+  <p class="faint small">Receive pre-release versions from GitHub.</p>
 </section>
 
 <section class="card stack">

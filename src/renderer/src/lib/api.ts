@@ -102,6 +102,7 @@ export interface AppState {
     invite: string
     startAtLogin: boolean
     autoUpdate: boolean
+    betaUpdates: boolean
   }
   transport: { ok: boolean; error: string | null }
   /** How far off this PC's clock is ("7 minutes ahead"), when it's enough to warn about. */

@@ -43,6 +43,8 @@ export interface AppConfig {
   startAtLogin: boolean
   /** Restart into downloaded updates on its own when nothing is going on. Off unless chosen. */
   autoUpdate?: boolean
+  /** Receive GitHub pre-releases as well as stable updates. Off unless chosen. */
+  betaUpdates?: boolean
 }
 
 export async function loadConfig(path: string): Promise<AppConfig> {

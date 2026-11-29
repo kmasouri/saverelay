@@ -53,6 +53,7 @@ export function assembleSnapshot(sources: SnapshotSources) {
       invite: sources.inviteCode,
       startAtLogin: config.startAtLogin,
       autoUpdate: !!config.autoUpdate,
+      betaUpdates: config.betaUpdates === true,
     },
     transport: { ok: !sources.transportError, error: sources.transportError },
     /** Set when this PC's clock is far enough off to warn about. */

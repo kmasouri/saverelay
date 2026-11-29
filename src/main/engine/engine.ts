@@ -459,6 +459,15 @@ export class Engine extends EventEmitter {
     )
   }
 
+  async setBetaUpdates(enabled: boolean): Promise<void> {
+    this.appConfig.betaUpdates = enabled
+    await this.persistConfig()
+    this.deps.log.info(
+      { event: 'settings.changed', setting: 'betaUpdates', value: enabled },
+      'Changed a setting',
+    )
+  }
+
   /** Nothing would be interrupted by a restart: no game open or settling, no save being applied, nobody downloading from us. */
   isSafeToRestart(): boolean {
     const anyWorldBusy = this.appConfig.worlds.some((world) => {

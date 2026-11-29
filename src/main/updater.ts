@@ -23,6 +23,7 @@ const AUTO_INSTALL_EVERY_MS = 60_000
 export interface AutoInstall {
   /** The person chose automatic updates. */
   enabled: () => boolean
+  betaEnabled: () => boolean
   /** Restarting now interrupts nothing. */
   safe: () => boolean
   /** Called right before restarting into the update. */
@@ -40,6 +41,7 @@ export class Updater extends EventEmitter {
     if (!app.isPackaged) return
     autoUpdater.autoDownload = true
     autoUpdater.autoInstallOnAppQuit = true
+    this.applyBetaPreference()
     autoUpdater.logger = {
       info: (m: unknown) => log.info({ event: 'updater.output' }, String(m)),
       warn: (m: unknown) => log.warn({ event: 'updater.output' }, String(m)),
@@ -56,6 +58,13 @@ export class Updater extends EventEmitter {
       this.set({ ...this.state, status: 'downloading', progress: Math.round(p.percent) }),
     )
     autoUpdater.on('update-downloaded', (info) => {
+      // The preference may have changed while this installer was downloading.
+      const allowed = this.acceptsVersion(info.version)
+      autoUpdater.autoInstallOnAppQuit = allowed
+      if (!allowed) {
+        this.set({ status: 'idle' })
+        return
+      }
       log.info({ event: 'updater.downloaded', version: info.version }, `Update ${info.version} downloaded`)
       this.set({ status: 'ready', version: info.version, checkedAt: Date.now() })
       const body = this.auto.enabled()
@@ -74,6 +83,20 @@ export class Updater extends EventEmitter {
     this.emit('change')
   }
 
+  private acceptsVersion(version: string): boolean {
+    // Only the part before build metadata can contain a SemVer pre-release suffix.
+    return this.auto.betaEnabled() || !version.split('+', 1)[0].includes('-')
+  }
+
+  applyBetaPreference(): void {
+    if (!app.isPackaged) return
+    autoUpdater.allowPrerelease = this.auto.betaEnabled()
+    if (this.state.status === 'ready' && this.state.version && !this.acceptsVersion(this.state.version)) {
+      autoUpdater.autoInstallOnAppQuit = false
+      this.set({ status: 'idle' })
+    }
+  }
+
   start(): void {
     if (!app.isPackaged) return
     setTimeout(() => void this.check(), 15_000)
@@ -89,7 +112,7 @@ export class Updater extends EventEmitter {
   }
 
   async check(): Promise<void> {
-    if (!app.isPackaged || this.state.status === 'downloading' || this.state.status === 'ready') return
+    if (!app.isPackaged || ['checking', 'downloading', 'ready'].includes(this.state.status)) return
     try {
       await autoUpdater.checkForUpdates()
     } catch (err) {
@@ -103,6 +126,7 @@ export class Updater extends EventEmitter {
 
   /** Restarts into the downloaded version without showing the installer UI. */
   installNow(): void {
-    if (this.state.status === 'ready') autoUpdater.quitAndInstall(true, true)
+    if (this.state.status === 'ready' && this.state.version && this.acceptsVersion(this.state.version))
+      autoUpdater.quitAndInstall(true, true)
   }
 }

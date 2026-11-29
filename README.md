@@ -16,6 +16,8 @@ Like Discord, SaveRelay checks for updates in the background every few hours. It
 
 Turn on **Install updates automatically** in Settings to have SaveRelay restart into a new version by itself. It waits until no game is open, no save is being applied and no friend is downloading from you, and comes back in the tray if that's where it was. It's off by default.
 
+Turn on **Participate in beta updates** to receive GitHub pre-releases. It’s off by default. Turning it off while running a beta resumes stable updates when a newer stable version is available.
+
 Updates come from this repo's GitHub Releases, so installs need no GitHub login.
 
 ### Shipping a new version
@@ -24,6 +26,8 @@ Updates come from this repo's GitHub Releases, so installs need no GitHub login.
 npm version patch        # bumps package.json and creates the tag
 git push --follow-tags   # Release workflow: build, smoke test, publish the update
 ```
+
+For a beta, use a version such as `npm version 0.2.0-beta.1` and push its tag. The same workflow builds and tests the Windows installer and publishes it as a GitHub pre-release.
 
 ## Using it
 
