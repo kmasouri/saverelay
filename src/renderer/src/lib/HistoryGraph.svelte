@@ -157,11 +157,7 @@
             <span class="muted small">{bytes(storage.localBytes)} on this PC</span>
             {#if !n.latest}<button onclick={() => onrestore(n)}>Restore</button>{/if}
           {:else}
-            <span class="muted small">
-              {storage.localBytes
-                ? `${bytes(storage.localBytes)} of ${bytes(storage.totalBytes)} on this PC`
-                : 'Files unavailable on this PC'}
-            </span>
+            <span class="muted small">Unavailable on this PC</span>
           {/if}
         </div>
       </li>

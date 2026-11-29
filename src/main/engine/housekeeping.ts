@@ -55,16 +55,14 @@ export async function measureVersionStorage(
   const storage: Record<string, VersionStorage> = {}
   for (const { contentId, files } of groups) {
     let localBytes = 0
-    let totalBytes = 0
     let available = true
     for (const [hash, size] of new Map(files.map((file) => [file.sha256, file.size]))) {
       const object = `${hash}:${size}`
       if (!present.has(object)) present.set(object, await store.hasObject(hash, size))
-      totalBytes += size
       if (present.get(object)) localBytes += size
       else available = false
     }
-    storage[contentId] = { localBytes, totalBytes, available }
+    storage[contentId] = { localBytes, available }
   }
   return storage
 }

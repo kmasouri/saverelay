@@ -42,7 +42,6 @@ export interface GraphNode {
 /** Bytes of a version represented by distinct files in the local shared store. */
 export interface VersionStorage {
   localBytes: number
-  totalBytes: number
   available: boolean
 }
 
