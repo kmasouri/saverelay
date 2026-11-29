@@ -1,10 +1,11 @@
+import { app } from 'electron'
 import electronUpdater from 'electron-updater'
 import { pino } from 'pino'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Updater } from './updater'
 
 vi.mock('electron', () => ({
-  app: { isPackaged: true },
+  app: { isPackaged: true, getVersion: vi.fn() },
   Notification: class {
     show() {}
   },
@@ -18,6 +19,7 @@ vi.mock('electron-updater', async () => {
         allowPrerelease: true,
         autoInstallOnAppQuit: true,
         quitAndInstall: vi.fn(),
+        checkForUpdates: vi.fn(),
       }),
     },
   }
@@ -36,7 +38,8 @@ beforeEach(() => {
   betaEnabled = false
   autoUpdater.allowPrerelease = true
   autoUpdater.removeAllListeners()
-  vi.clearAllMocks()
+  vi.resetAllMocks()
+  vi.mocked(app.getVersion).mockReturnValue('0.1.17')
   updater = new Updater(pino({ level: 'silent' }), {
     enabled: () => false,
     betaEnabled: () => betaEnabled,
@@ -46,6 +49,27 @@ beforeEach(() => {
 })
 
 describe('beta updates', () => {
+  it('checks for a stable update before looking for another RC', async () => {
+    betaEnabled = true
+    vi.mocked(app.getVersion).mockReturnValue('0.1.18-rc.1')
+    const channels: boolean[] = []
+    const check = vi.mocked(autoUpdater.checkForUpdates)
+    check.mockImplementation(async () => {
+      channels.push(autoUpdater.allowPrerelease)
+      return { isUpdateAvailable: false, updateInfo: update('0.1.17'), versionInfo: update('0.1.17') }
+    })
+    await updater.check()
+    expect(channels).toEqual([false, true])
+
+    channels.length = 0
+    check.mockImplementationOnce(async () => {
+      channels.push(autoUpdater.allowPrerelease)
+      return { isUpdateAvailable: true, updateInfo: update('0.1.18'), versionInfo: update('0.1.18') }
+    })
+    await updater.check()
+    expect(channels).toEqual([false])
+  })
+
   it('uses the stable feed by default and can still install stable updates', () => {
     expect(autoUpdater.allowPrerelease).toBe(false)
     autoUpdater.emit('update-downloaded', update('0.1.17'))
@@ -59,7 +83,7 @@ describe('beta updates', () => {
     betaEnabled = true
     updater.applyBetaPreference()
     expect(autoUpdater.allowPrerelease).toBe(true)
-    autoUpdater.emit('update-downloaded', update('0.1.18-beta.1'))
+    autoUpdater.emit('update-downloaded', update('0.1.18-rc.1'))
     expect(updater.state.status).toBe('ready')
 
     betaEnabled = false
@@ -74,11 +98,11 @@ describe('beta updates', () => {
   it('discards a beta that finishes downloading after the user opts out', () => {
     betaEnabled = true
     updater.applyBetaPreference()
-    autoUpdater.emit('update-available', update('0.1.18-beta.1'))
+    autoUpdater.emit('update-available', update('0.1.18-rc.1'))
     expect(updater.state.status).toBe('downloading')
     betaEnabled = false
     updater.applyBetaPreference()
-    autoUpdater.emit('update-downloaded', update('0.1.18-beta.1'))
+    autoUpdater.emit('update-downloaded', update('0.1.18-rc.1'))
     expect(updater.state.status).toBe('idle')
     expect(autoUpdater.autoInstallOnAppQuit).toBe(false)
 

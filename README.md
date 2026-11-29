@@ -27,7 +27,7 @@ npm version patch        # bumps package.json and creates the tag
 git push --follow-tags   # Release workflow: build, smoke test, publish the update
 ```
 
-For a beta, use a version such as `npm version 0.2.0-beta.1` and push its tag. The same workflow builds and tests the Windows installer and publishes it as a GitHub pre-release.
+For a release candidate, use a version such as `npm version 0.2.0-rc.1` and push its tag. The same workflow builds and tests the Windows installer and publishes it as a GitHub pre-release. See [AGENTS.md](AGENTS.md) for the versioning rules.
 
 ## Using it
 

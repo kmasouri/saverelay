@@ -20,6 +20,10 @@ const CHECK_EVERY_MS = 4 * 60 * 60 * 1000
 /** How often a downloaded update looks for a quiet moment to install itself. */
 const AUTO_INSTALL_EVERY_MS = 60_000
 
+function isPrerelease(version: string): boolean {
+  return version.split('+', 1)[0].includes('-')
+}
+
 export interface AutoInstall {
   /** The person chose automatic updates. */
   enabled: () => boolean
@@ -84,8 +88,7 @@ export class Updater extends EventEmitter {
   }
 
   private acceptsVersion(version: string): boolean {
-    // Only the part before build metadata can contain a SemVer pre-release suffix.
-    return this.auto.betaEnabled() || !version.split('+', 1)[0].includes('-')
+    return this.auto.betaEnabled() || !isPrerelease(version)
   }
 
   applyBetaPreference(): void {
@@ -114,6 +117,14 @@ export class Updater extends EventEmitter {
   async check(): Promise<void> {
     if (!app.isPackaged || ['checking', 'downloading', 'ready'].includes(this.state.status)) return
     try {
+      // GitHubProvider treats an installed RC as a custom channel and skips stable releases.
+      // Give a newer stable version priority before checking for another release candidate.
+      if (this.auto.betaEnabled() && isPrerelease(app.getVersion())) {
+        autoUpdater.allowPrerelease = false
+        const stable = await autoUpdater.checkForUpdates()
+        if (stable?.isUpdateAvailable || !this.auto.betaEnabled()) return
+      }
+      autoUpdater.allowPrerelease = this.auto.betaEnabled()
       await autoUpdater.checkForUpdates()
     } catch (err) {
       this.set({
