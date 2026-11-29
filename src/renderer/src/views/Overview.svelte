@@ -166,8 +166,13 @@
                     : w.download
                       ? downloadLine(w.download)
                       : w.detail ||
-                        `Last played ${when(r.lastPlayedAt)} · with ${w.sharedWith.length} friend${w.sharedWith.length === 1 ? '' : 's'}${w.storageBytes !== null ? ` · ${bytes(w.storageBytes)}` : ''}`}</span
+                        `Last played ${when(r.lastPlayedAt)} · with ${w.sharedWith.length} friend${w.sharedWith.length === 1 ? '' : 's'}`}</span
                 >
+                {#if w.storage}
+                  <span class="muted small"
+                    >{bytes(w.storage.historyBytes + w.storage.backupBytes)} used by SaveRelay</span
+                  >
+                {/if}
               </button>
               {#if w.status !== 'playing'}
                 <StatusBadge status={w.status} download={w.download} />

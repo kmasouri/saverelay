@@ -112,7 +112,8 @@ function describeWorld(world: WorldConfig, sources: SnapshotSources) {
     warnings: runtime?.warnings ?? [],
     pendingUpdate: runtime?.pendingUpdate ?? false,
     policy: resolution?.policy ?? { policy: 'ask' as Policy, keepVersions: DEFAULT_KEEP_VERSIONS },
-    storageBytes: session?.storageBytes ?? null,
+    storage: session?.storage ?? null,
+    historyCleanupBlocked: session?.historyCleanupBlocked ?? false,
     download: runtime?.download
       ? {
           ...runtime.download,

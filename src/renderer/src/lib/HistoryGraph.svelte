@@ -1,14 +1,16 @@
 <script lang="ts">
-  import { when, type Graph, type GraphNode } from './api'
+  import { bytes, when, type Graph, type GraphNode, type VersionStorage } from './api'
 
   let {
     graph,
+    versionStorage,
     me,
     online,
     limit,
     onrestore,
   }: {
     graph: Graph
+    versionStorage: Record<string, VersionStorage>
     me: string
     online: (deviceId: string) => boolean
     limit: number
@@ -140,6 +142,7 @@
 
   <ol>
     {#each rows as n (n.id)}
+      {@const storage = versionStorage[n.contentId]}
       <li>
         <div class="stack tight grow">
           <div class="row wrap tight-row">
@@ -149,7 +152,18 @@
           </div>
           {#if n.here.length}<span class="muted small">On this save: {onThisSave(n)}</span>{/if}
         </div>
-        {#if !n.latest}<button onclick={() => onrestore(n)}>Restore</button>{/if}
+        <div class="row version-actions">
+          {#if storage.available}
+            <span class="muted small">{bytes(storage.localBytes)} on this PC</span>
+            {#if !n.latest}<button onclick={() => onrestore(n)}>Restore</button>{/if}
+          {:else}
+            <span class="muted small">
+              {storage.localBytes
+                ? `${bytes(storage.localBytes)} of ${bytes(storage.totalBytes)} on this PC`
+                : 'Files unavailable on this PC'}
+            </span>
+          {/if}
+        </div>
       </li>
     {/each}
   </ol>
@@ -217,6 +231,10 @@
   }
   li:last-child {
     border-bottom: none;
+  }
+  .version-actions {
+    flex-shrink: 0;
+    text-align: right;
   }
   .tight-row {
     gap: 8px;

@@ -81,6 +81,14 @@ describe('reconcile', () => {
     const unchecked = { ...policy('preferred-device'), at: 10_01 } as SyncEvent
     expect(currentPolicy([ann, bob, unchecked]).policy).toBe('preferred-device')
   })
+  it('preserves the last explicit history limit when an older client record omits it', () => {
+    const savedLimit = { ...policy('ask'), at: 100, keepVersions: 0 }
+    const legacyEdit = { ...policy('latest-modified'), at: 200 }
+    expect(currentPolicy([legacyEdit, savedLimit])).toMatchObject({
+      policy: 'latest-modified',
+      keepVersions: 0,
+    })
+  })
   it('a restored save keeps its original clock correction for newest-save-wins', () => {
     const base = capture('a', files({ 'w.a7s': ['a', 1] }))
     const old = checked(capture('b', files({ 'w.a7s': ['b', 3_600_000 + 50] }), [base.id]), -3_600_000)

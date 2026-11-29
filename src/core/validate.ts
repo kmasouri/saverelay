@@ -72,6 +72,8 @@ export function parseEvent(raw: unknown, worldId: string, authorDir: string): Si
       if (e.seen !== undefined && !isIds(e.seen)) return null
       return e.basis === 'user' || POLICIES.includes(e.basis as Policy) ? (e as unknown as SignedEvent) : null
     case 'policy':
+      if (e.changed !== undefined && e.changed !== 'conflict' && e.changed !== 'retention') return null
+      if (e.changed === 'retention' && e.keepVersions === undefined) return null
       if (!POLICIES.includes(e.policy as Policy)) return null
       if (e.preferredDeviceId !== undefined && !isStr(e.preferredDeviceId)) return null
       if (

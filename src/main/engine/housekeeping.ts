@@ -3,7 +3,8 @@
 
 import { readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { filesToClear } from '../../core/graph'
+import { filesToClear, type VersionStorage } from '../../core/graph'
+import type { ContentGroup } from '../../core/history'
 import type { WorldStore } from './store'
 
 /** How often each save's old versions and backups are cleared and its size recounted. */
@@ -24,16 +25,17 @@ export async function measureFolderSize(folder: string): Promise<number> {
 }
 
 /**
- * Deletes the files only versions past the group's limit use, and returns the bytes freed.
+ * Deletes files used exclusively by versions past the group's limit.
+ * Returns null when an unverified record prevents cleanup.
  * The store is shared, so the deletions reach every friend; every PC computes the same set.
  */
 export async function deleteFilesOfOldVersions(
   store: WorldStore,
   publicKeys: Map<string, string>,
-): Promise<number> {
+): Promise<number | null> {
   const { events, rejected } = await store.loadEvents(publicKeys)
   // A record we can't verify might name files we'd otherwise think unused.
-  if (rejected.length) return 0
+  if (rejected.length) return null
   let freed = 0
   for (const sha of filesToClear(events)) {
     const path = store.objectPath(sha)
@@ -43,6 +45,28 @@ export async function deleteFilesOfOldVersions(
     freed += size
   }
   return freed
+}
+
+export async function measureVersionStorage(
+  store: WorldStore,
+  groups: ContentGroup[],
+): Promise<Record<string, VersionStorage>> {
+  const present = new Map<string, boolean>()
+  const storage: Record<string, VersionStorage> = {}
+  for (const { contentId, files } of groups) {
+    let localBytes = 0
+    let totalBytes = 0
+    let available = true
+    for (const [hash, size] of new Map(files.map((file) => [file.sha256, file.size]))) {
+      const object = `${hash}:${size}`
+      if (!present.has(object)) present.set(object, await store.hasObject(hash, size))
+      totalBytes += size
+      if (present.get(object)) localBytes += size
+      else available = false
+    }
+    storage[contentId] = { localBytes, totalBytes, available }
+  }
+  return storage
 }
 
 /** Deletes all but the newest few backups in a world's backup folder, and returns the bytes freed. */

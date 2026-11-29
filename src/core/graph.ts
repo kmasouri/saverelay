@@ -35,8 +35,15 @@ export interface GraphNode {
   row: number
   /** Devices whose save folder held this version when they last reported. */
   here: string[]
-  /** Past the group's "keep the last N versions" limit: its files are deleted to save space. */
+  /** Eligible for cleanup under the current group limit. */
   cleared: boolean
+}
+
+/** Bytes of a version represented by distinct files in the local shared store. */
+export interface VersionStorage {
+  localBytes: number
+  totalBytes: number
+  available: boolean
 }
 
 export interface Graph {

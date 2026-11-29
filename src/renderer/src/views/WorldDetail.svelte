@@ -14,6 +14,7 @@
     type Graph,
     type GraphNode,
     type Policy,
+    type VersionStorage,
     type World,
   } from '../lib/api'
   import HistoryGraph from '../lib/HistoryGraph.svelte'
@@ -23,7 +24,8 @@
   type Go = (r: { kind: 'overview' }) => void
   let { world, ui, act, go }: { world: World; ui: AppState; act: Act; go: Go } = $props()
 
-  let graph = $state<Graph | null>(null)
+  let history = $state<{ graph: Graph; versionStorage: Record<string, VersionStorage> } | null>(null)
+  const graph = $derived(history?.graph ?? null)
   let showAll = $state(false)
   let editing = $state(false)
   let processes = $state('')
@@ -32,17 +34,23 @@
 
   // Refresh history whenever the world's shared state moves.
   $effect(() => {
-    void [world.acceptedContentId, world.liveContentId, world.status, world.policy.keepVersions]
-    void act(() => call<{ graph: Graph }>('history', world.id)).then((h) => {
-      if (h) graph = h.graph
+    void [
+      world.acceptedContentId,
+      world.liveContentId,
+      world.status,
+      world.policy.keepVersions,
+      world.storage,
+    ]
+    let active = true
+    void act(() => call<NonNullable<typeof history>>('history', world.id)).then((h) => {
+      if (active && h) history = h
     })
+    return () => {
+      active = false
+    }
   })
 
-  // Versions past the group's limit have no files left; the list stops there.
-  const shown = $derived(
-    graph ? (graph.keepVersions ? Math.min(graph.keepVersions, graph.nodes.length) : graph.nodes.length) : 0,
-  )
-  const anyCleared = $derived(!!graph?.nodes.some((n) => n.cleared))
+  const shown = $derived(graph?.nodes.length ?? 0)
 
   const gameName = $derived(ui.games.find((g) => g.id === world.gameId)?.name ?? 'Other game')
   const online = (id: string): boolean => !!ui.peers.find((p) => p.deviceId === id)?.connected
@@ -207,30 +215,33 @@
     <h2>History</h2>
     <span class="faint small">Newest at the top</span>
   </div>
-  {#if !graph}
+  {#if world.storage}
+    <p class="small muted">
+      {bytes(world.storage.historyBytes + world.storage.backupBytes)} used by SaveRelay on this PC ·
+      {bytes(world.storage.historyBytes)} shared history · {bytes(world.storage.backupBytes)} local backups
+    </p>
+  {/if}
+  {#if !history}
     <p class="muted small">Loading…</p>
-  {:else if graph.nodes.length === 0}
+  {:else if history.graph.nodes.length === 0}
     <p class="muted small">No versions yet. The first one appears after the game saves and closes.</p>
   {:else}
     <HistoryGraph
-      {graph}
+      graph={history.graph}
+      versionStorage={history.versionStorage}
       me={ui.device.deviceId}
       {online}
       limit={showAll ? shown : Math.min(10, shown)}
       onrestore={restore}
     />
-    {#if anyCleared || shown > 10}
-      <footer class="history-footer row wrap">
-        {#if anyCleared}
-          <p class="muted small">Older versions were cleared by the history limit.</p>
-        {/if}
-        {#if shown > 10}
-          <button class="ghost more" aria-expanded={showAll} onclick={() => (showAll = !showAll)}
-            >{showAll ? 'Show fewer' : `Show older (${shown - 10})`}</button
-          >
-        {/if}
-      </footer>
-    {/if}
+    <footer class="history-footer row wrap">
+      <p class="muted small">Versions can share files. Total disk usage counts each stored file once.</p>
+      {#if shown > 10}
+        <button class="ghost more" aria-expanded={showAll} onclick={() => (showAll = !showAll)}
+          >{showAll ? 'Show fewer' : `Show older (${shown - 10})`}</button
+        >
+      {/if}
+    </footer>
   {/if}
 </section>
 
@@ -284,9 +295,13 @@
       </div>
     </div>
     <p class="faint small">
-      {world.policy.setBy ? `Set by ${world.policy.setBy}. ` : ''}Changes apply to everyone sharing this save.
-      Older versions past the limit are cleared to save space.
+      {world.policy.setBy ? `Last rule change by ${world.policy.setBy}. ` : ''}Changes apply to everyone
+      sharing this save. Files used only by older versions are deleted. The latest save and unresolved
+      versions are kept.
     </p>
+    {#if world.historyCleanupBlocked && world.policy.keepVersions > 0}
+      <p class="small muted">Cleanup is paused until SaveRelay can verify all shared records.</p>
+    {/if}
   </div>
 
   <div class="card stack">
@@ -320,9 +335,6 @@
     {#if !editing}<button class="ghost" onclick={startEdit}>Edit</button>{/if}
   </div>
   <span class="mono">{world.localPath}</span>
-  {#if world.storageBytes !== null}<div class="small muted">
-      SaveRelay uses {bytes(world.storageBytes)} on this PC for this save’s history and backups
-    </div>{/if}
   {#if editing}
     <label class="field"><span>Game process names</span><input bind:value={processes} /></label>
     <label class="field"><span>Include</span><input bind:value={include} /></label>

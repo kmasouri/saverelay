@@ -84,8 +84,12 @@ export interface WorldSession {
   store: WorldStore
   /** When old versions and backups were last cleared; 0 means not yet this run. */
   lastHousekeepingAt: number
+  /** Retention limit seen at the last cleanup, so remote changes can trigger another pass. */
+  lastKeepVersions: number | null
+  historyCleanupBlocked: boolean
+  restoring: boolean
   /** Space this world takes on this PC; null until first counted. */
-  storageBytes: number | null
+  storage: { historyBytes: number; backupBytes: number; checkedAt: number } | null
   /** Online friends with shared-folder bytes pending, by device id. */
   uploads: Map<string, Upload>
 }

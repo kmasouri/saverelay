@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Transform } from 'node:stream'
 import { verifyEvent } from '../../core/identity'
-import type { SignedEvent, SyncEvent } from '../../core/types'
+import type { FileEntry, SignedEvent, SyncEvent } from '../../core/types'
 import { parseEvent } from '../../core/validate'
 import { TMP_SUFFIX, hashFile } from './scanner'
 
@@ -75,10 +75,20 @@ export class WorldStore {
 
   async hasObject(sha256: string, size: number): Promise<boolean> {
     try {
-      return (await stat(this.objectPath(sha256))).size === size
+      const object = await stat(this.objectPath(sha256))
+      return object.isFile() && object.size === size
     } catch {
       return false
     }
+  }
+
+  /** The files of a version this PC hasn't received or no longer holds. */
+  async findMissingFiles(files: FileEntry[]): Promise<FileEntry[]> {
+    const missing: FileEntry[] = []
+    for (const file of files) {
+      if (!(await this.hasObject(file.sha256, file.size))) missing.push(file)
+    }
+    return missing
   }
 
   /** Copies a live file into the store, hashing while copying. Returns what was actually stored. */

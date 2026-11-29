@@ -54,7 +54,7 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
     for (const fn of cleanup.reverse()) await fn().catch(() => undefined)
   })
 
-  it('pairs two devices, offers a world, and hands off a save', { timeout: 300_000 }, async () => {
+  it('pairs two devices, hands off a save, and prunes shared history', { timeout: 300_000 }, async () => {
     const root = await mkdtemp(join(tmpdir(), 'saverelay-st-'))
     cleanup.push(() => rm(root, { recursive: true, force: true }))
 
@@ -157,8 +157,26 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
       async () => (await readFile(join(a.saves, 'world.sav'), 'utf8')) === 'bob-progress-2',
     )
 
-    const { groups } = await a.engine.loadHistory(a.engine.buildSnapshot().worlds[0].id)
+    const worldId = a.engine.buildSnapshot().worlds[0].id
+    const { groups } = await a.engine.loadHistory(worldId)
     expect(groups.map((g) => g.contributions[0].deviceName)).toEqual(['Bob', 'Alice'])
+
+    const olderId = groups[1].contentId
+    await a.engine.setKeepVersions(worldId, 1)
+    await until('both PCs to drop the old shared file', async () => {
+      const histories = await Promise.all([a.engine.loadHistory(worldId), b.engine.loadHistory(worldId)])
+      return histories.every((h) => h.graph.keepVersions === 1 && !h.versionStorage[olderId]?.available)
+    })
+    await b.engine.setKeepVersions(worldId, 50)
+    await until(
+      'Alice to receive the larger limit',
+      async () => a.engine.buildSnapshot().worlds[0].policy.keepVersions === 50,
+    )
+    for (const { engine, saves } of [a, b]) {
+      const history = await engine.loadHistory(worldId)
+      expect(history.versionStorage[olderId]).toMatchObject({ available: false, localBytes: 0 })
+      expect(await readFile(join(saves, 'world.sav'), 'utf8')).toBe('bob-progress-2')
+    }
   })
 
   it('turns a one-sided add into a friend request the other side accepts', { timeout: 300_000 }, async () => {

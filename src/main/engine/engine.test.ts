@@ -212,14 +212,21 @@ afterEach(async () => {
 
 describe('three friends sharing one world', () => {
   it('clears files of versions past the group limit, keeping the latest and recent ones', async () => {
-    await devices.a.engine.setKeepVersions(world(devices.a).id, 5)
+    const worldId = world(devices.a).id
     for (let i = 1; i <= 8; i++) {
-      await writeSave(devices.a, 'world.a7s', `session-${i}`, 10_000 + i)
+      await writeSave(devices.a, 'world.a7s', `session-${i}`.repeat(1024), 10_000 + i)
       await rounds()
     }
     clock += 11 * 60_000
     await rounds(2)
-    const { graph, groups } = await devices.a.engine.loadHistory(world(devices.a).id)
+    const before = world(devices.a).storage!.historyBytes
+    await devices.a.engine.setKeepVersions(worldId, 5)
+    // Deliver the rule before exchanging objects again. FakeNet only copies missing
+    // files and cannot model the deletion notifications in the real Syncthing test.
+    const eventsDir = (d: Device) => join(d.dataDir, 'staging', worldId, 'events')
+    for (const peer of [devices.b, devices.c]) await copyMissing(eventsDir(devices.a), eventsDir(peer))
+    await rounds(3)
+    const { graph, groups, versionStorage } = await devices.a.engine.loadHistory(worldId)
     expect(graph.nodes.filter((n) => !n.cleared)).toHaveLength(5)
     expect(graph.nodes.some((n) => n.cleared)).toBe(true)
     for (const d of Object.values(devices)) {
@@ -234,9 +241,49 @@ describe('three friends sharing one world', () => {
         expect(kept, `${d.name} row ${n.row}`).toBe(!n.cleared)
       }
       expect(world(d).policy.keepVersions).toBe(5)
-      expect(world(d).storageBytes).toBeGreaterThan(0)
+      expect(world(d).storage!.historyBytes).toBeLessThan(before)
     }
-    expect(await readSave(devices.c)).toBe('session-8')
+    expect(await readSave(devices.c)).toBe('session-8'.repeat(1024))
+
+    const older = graph.nodes.find((n) => n.cleared)!
+    const kept = graph.nodes.find((n) => !n.cleared)!
+    expect(versionStorage[older.contentId]).toMatchObject({ available: false, localBytes: 0 })
+    expect(versionStorage[kept.contentId]).toMatchObject({ available: true, localBytes: 9 * 1024 })
+    await devices.a.engine.setKeepVersions(worldId, 50)
+    await rounds(3)
+    const raised = await devices.a.engine.loadHistory(worldId)
+    expect(raised.graph.nodes.find((n) => n.id === older.id)?.cleared).toBe(false)
+    expect(raised.versionStorage[older.contentId]).toMatchObject({ available: false, localBytes: 0 })
+    await expect(devices.a.engine.restoreVersion(worldId, older.contentId)).rejects.toThrow(
+      'shared files are missing',
+    )
+    expect(world(devices.a).acceptedContentId).toBe(kept.contentId)
+  })
+
+  it('keeps separately edited rules after sync and restart', async () => {
+    const worldId = world(devices.a).id
+    await devices.a.engine.setKeepVersions(worldId, 0)
+    clock += 2000
+    // Bob hasn't received Alice's new history limit when he changes the conflict rule.
+    await devices.b.engine.setPolicy(worldId, 'latest-modified')
+    await rounds()
+    for (const device of Object.values(devices)) {
+      expect(world(device).policy).toMatchObject({ policy: 'latest-modified', keepVersions: 0 })
+    }
+
+    await devices.a.engine.setPolicy(worldId, 'ask')
+    clock += 2000
+    // Cara hasn't received the new conflict rule when she sets a history limit.
+    await devices.c.engine.setKeepVersions(worldId, 10)
+    await rounds()
+    for (const device of Object.values(devices)) {
+      expect(world(device).policy).toMatchObject({ policy: 'ask', keepVersions: 10 })
+    }
+
+    await devices.a.engine.stop()
+    devices.a = await makeDevice('Alice', 'A')
+    await devices.a.engine.tick()
+    expect(world(devices.a).policy).toMatchObject({ policy: 'ask', keepVersions: 10 })
   })
 
   it('joining devices receive the shared world; their old local saves are backed up', async () => {

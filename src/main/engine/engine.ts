@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { resolve as resolvePath } from 'node:path'
 import { GAMES, type Placeholder } from '../../core/games'
-import { buildGraph, type Graph } from '../../core/graph'
+import { buildGraph, type Graph, type VersionStorage } from '../../core/graph'
 import { buildHistory, type ContentGroup } from '../../core/history'
 import { decodeInvite, encodeInvite, signEvent } from '../../core/identity'
 import { currentPolicy, latestDecisions, resolveAcceptedVersion, type Resolution } from '../../core/reconcile'
@@ -32,6 +32,7 @@ import {
   deleteFilesOfOldVersions,
   deleteOldBackups,
   measureFolderSize,
+  measureVersionStorage,
 } from './housekeeping'
 import type { ProcessDetector } from './process'
 import { assembleSnapshot, type EngineSnapshot } from './snapshot'
@@ -195,7 +196,10 @@ export class Engine extends EventEmitter {
       runtime: createWorldRuntime(),
       store,
       lastHousekeepingAt: 0,
-      storageBytes: null,
+      lastKeepVersions: null,
+      historyCleanupBlocked: false,
+      restoring: false,
+      storage: null,
       uploads: new Map(),
     })
   }
@@ -291,14 +295,23 @@ export class Engine extends EventEmitter {
       const now = this.now()
       const session = this.sessions.get(world.id)
       if (!session) continue
-      if (now - session.lastHousekeepingAt < HOUSEKEEPING_INTERVAL_MS) continue
-      // Never while the game might be writing, or while a save is being applied.
-      if (session.state.playing || session.runtime.status === 'pending-update') continue
+      const keepVersions = session.runtime.resolution?.policy.keepVersions ?? null
+      const limitChanged = keepVersions !== session.lastKeepVersions
+      const canRetry = session.historyCleanupBlocked && session.runtime.rejectedCount === 0
+      if (!limitChanged && !canRetry && now - session.lastHousekeepingAt < HOUSEKEEPING_INTERVAL_MS) continue
+      if (
+        ['playing', 'pending-update'].includes(session.runtime.status) ||
+        session.state.playing ||
+        session.restoring
+      )
+        continue
       session.lastHousekeepingAt = now
+      session.lastKeepVersions = keepVersions
       try {
         const freedByVersions = await deleteFilesOfOldVersions(session.store, this.buildPublicKeyMap())
+        session.historyCleanupBlocked = freedByVersions === null
         if (freedByVersions) this.transport.markForRescan(world.id)
-        const freed = freedByVersions + (await deleteOldBackups(this.folders.backupsFolder(world.id)))
+        const freed = (freedByVersions ?? 0) + (await deleteOldBackups(this.folders.backupsFolder(world.id)))
         if (freed) {
           const freedMegabytes = (freed / 1024 ** 2).toFixed(1)
           forWorld(this.deps.log, world).info(
@@ -306,9 +319,11 @@ export class Engine extends EventEmitter {
             `world ${world.name}: cleared ${freedMegabytes} MB of old versions and backups`,
           )
         }
-        session.storageBytes =
-          (await measureFolderSize(this.folders.stagingFolder(world.id))) +
-          (await measureFolderSize(this.folders.backupsFolder(world.id)))
+        const [historyBytes, backupBytes] = await Promise.all([
+          measureFolderSize(session.store.root),
+          measureFolderSize(this.folders.backupsFolder(world.id)),
+        ])
+        session.storage = { historyBytes, backupBytes, checkedAt: now }
       } catch (err) {
         forWorld(this.deps.log, world).error(
           { event: 'world.clean_up.failed', err },
@@ -580,6 +595,7 @@ export class Engine extends EventEmitter {
     const keepVersions = await this.loadKeepVersions(worldId)
     await this.recordEvent(this.sessionFor(worldId).store, {
       kind: 'policy',
+      changed: 'conflict',
       policy,
       preferredDeviceId: policy === 'preferred-device' ? preferredDeviceId : undefined,
       keepVersions,
@@ -600,6 +616,7 @@ export class Engine extends EventEmitter {
     const current = currentPolicy((await session.store.loadEvents(this.buildPublicKeyMap())).events)
     await this.recordEvent(session.store, {
       kind: 'policy',
+      changed: 'retention',
       policy: current.policy,
       preferredDeviceId: current.preferredDeviceId,
       keepVersions,
@@ -643,25 +660,38 @@ export class Engine extends EventEmitter {
   /** Re-activates historical content as a new, attributed restore event. */
   async restoreVersion(worldId: string, contentId: string): Promise<void> {
     const world = this.getWorldOrThrow(worldId)
-    const { store } = this.sessionFor(worldId)
-    const { events } = await store.loadEvents(this.buildPublicKeyMap())
-    const source = events
-      .filter(isVersion)
-      .filter((event) => event.contentId === contentId)
-      .at(-1)
-    if (!source) throw new Error('Unknown version')
-    await this.recordEvent(store, {
-      kind: 'restore',
-      contentId,
-      files: source.files,
-      parents: currentHeads(resolveAcceptedVersion(events)),
-      restoredFrom: source.id,
-      savedClockOffsetMs: fileClockOffset(source) ?? undefined,
-    })
-    forWorld(this.deps.log, world).info(
-      { event: 'world.version.restored', contentId, restoredFrom: source.id },
-      `world ${world.name}: restored ${shortContentId(contentId)}`,
-    )
+    const session = this.sessionFor(worldId)
+    if (session.restoring) throw new Error('A restore is already in progress.')
+    session.restoring = true
+    try {
+      // Let a cleanup already in progress finish before checking the files.
+      await this.currentTick
+      const { store } = session
+      const { events } = await store.loadEvents(this.buildPublicKeyMap())
+      const source = events
+        .filter(isVersion)
+        .filter((event) => event.contentId === contentId)
+        .at(-1)
+      if (!source) throw new Error('Unknown version')
+      if ((await store.findMissingFiles(source.files)).length)
+        throw new Error(
+          'This version can’t be restored because some of its shared files are missing on this PC.',
+        )
+      await this.recordEvent(store, {
+        kind: 'restore',
+        contentId,
+        files: source.files,
+        parents: currentHeads(resolveAcceptedVersion(events)),
+        restoredFrom: source.id,
+        savedClockOffsetMs: fileClockOffset(source) ?? undefined,
+      })
+      forWorld(this.deps.log, world).info(
+        { event: 'world.version.restored', contentId, restoredFrom: source.id },
+        `world ${world.name}: restored ${shortContentId(contentId)}`,
+      )
+    } finally {
+      session.restoring = false
+    }
     void this.tick()
   }
 
@@ -681,6 +711,7 @@ export class Engine extends EventEmitter {
     groups: (ContentGroup & { accepted: boolean; live: boolean })[]
     decisions: unknown[]
     graph: Graph
+    versionStorage: Record<string, VersionStorage>
   }> {
     this.getWorldOrThrow(worldId)
     const session = this.sessionFor(worldId)
@@ -697,7 +728,8 @@ export class Engine extends EventEmitter {
       .sort((a, b) => b.at - a.at)
       .slice(0, HISTORY_DECISIONS_SHOWN)
       .map((event) => ({ ...event, sig: undefined }))
-    return { groups, decisions, graph: buildGraph(events) }
+    const versionStorage = await measureVersionStorage(session.store, groups)
+    return { groups, decisions, graph: buildGraph(events), versionStorage }
   }
 
   /** Saves of known games found on this PC, most recently played first. */

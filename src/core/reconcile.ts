@@ -51,17 +51,15 @@ export type Resolution =
   | { state: 'conflict'; candidates: Candidate[]; headIds: string[]; policy: PolicySetting; note?: string }
 
 export function currentPolicy(events: SyncEvent[]): PolicySetting {
-  const latest = events
-    .filter((e): e is PolicyEvent => e.kind === 'policy')
-    .sort(compareEvents)
-    .at(-1)
-  if (!latest) return { policy: 'ask', keepVersions: DEFAULT_KEEP_VERSIONS }
+  const rules = events.filter((e): e is PolicyEvent => e.kind === 'policy').sort(compareEvents)
+  const conflict = rules.findLast((e) => e.changed !== 'retention')
+  const retention = rules.findLast((e) => e.changed !== 'conflict' && e.keepVersions !== undefined)
+  const latest = rules.at(-1)
   return {
-    policy: latest.policy,
-    preferredDeviceId: latest.preferredDeviceId,
-    keepVersions: latest.keepVersions ?? DEFAULT_KEEP_VERSIONS,
-    setBy: latest.deviceName,
-    setAt: realTime(latest),
+    policy: conflict?.policy ?? 'ask',
+    preferredDeviceId: conflict?.preferredDeviceId,
+    keepVersions: retention?.keepVersions ?? DEFAULT_KEEP_VERSIONS,
+    ...(latest && { setBy: latest.deviceName, setAt: realTime(latest) }),
   }
 }
 

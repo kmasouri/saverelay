@@ -410,7 +410,7 @@ export class WorldSyncer {
     }
 
     runtime.pendingUpdate = true
-    const missingFiles = await findMissingFiles(session.store, accepted.files)
+    const missingFiles = await session.store.findMissingFiles(accepted.files)
     if (missingFiles.length) {
       this.showDownloadProgress(world, runtime, accepted, missingFiles)
       return
@@ -555,15 +555,6 @@ async function isFolder(path: string): Promise<boolean> {
   } catch {
     return false
   }
-}
-
-/** The files of a version this PC hasn't received yet. */
-async function findMissingFiles(store: WorldStore, files: FileEntry[]): Promise<FileEntry[]> {
-  const missing: FileEntry[] = []
-  for (const file of files) {
-    if (!(await store.hasObject(file.sha256, file.size))) missing.push(file)
-  }
-  return missing
 }
 
 function sumFileSizes(files: FileEntry[]): number {

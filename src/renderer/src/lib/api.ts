@@ -6,7 +6,7 @@ import type { Policy, WorldStatus } from '../../../core/types'
 
 export { waitingForLatestLine } from '../../../core/names'
 export { DEFAULT_KEEP_VERSIONS, MAX_KEEP_VERSIONS } from '../../../core/versionLimits'
-export type { Graph, GraphNode } from '../../../core/graph'
+export type { Graph, GraphNode, VersionStorage } from '../../../core/graph'
 export type { Policy, WorldStatus }
 
 export interface World {
@@ -25,7 +25,8 @@ export interface World {
   pendingUpdate: boolean
   policy: PolicySetting
   /** Space this save takes on this PC (history and backups); null until first counted. */
-  storageBytes: number | null
+  storage: { historyBytes: number; backupBytes: number; checkedAt: number } | null
+  historyCleanupBlocked: boolean
   download: Download | null
   conflict: Candidate[] | null
   autoNote: string | null

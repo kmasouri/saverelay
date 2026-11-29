@@ -70,9 +70,11 @@ export interface DecisionEvent extends EventBase {
   seen?: string[]
 }
 
-/** Group-wide conflict policy; the latest policy event wins. */
+/** Shared rule changes. Older records contain a snapshot of both settings. */
 export interface PolicyEvent extends EventBase {
   kind: 'policy'
+  /** Which setting was edited. Both values are included for older clients. */
+  changed?: 'conflict' | 'retention'
   policy: Policy
   preferredDeviceId?: string
   /** How many versions keep their files (0 = all). Absent in events from older versions. */
