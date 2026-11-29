@@ -15,12 +15,16 @@
     onrestore: (n: GraphNode) => void
   } = $props()
 
+  const graphId = $props.id()
   const ROW = 60
   const LANE = 28
   const DOT = 11
   const CURVE = 12
 
   const rows = $derived(graph.nodes.slice(0, limit))
+  const height = $derived(rows.length * ROW)
+  const continuationMask = (row: number | undefined): string | undefined =>
+    row !== undefined && row >= rows.length ? `url(#${graphId}-continuation)` : undefined
   const byId = $derived(new Map(graph.nodes.map((n) => [n.id, n])))
   /** A restore of the version right below it is already joined by the solid line; only a jump back further needs the dashed one. */
   const jumpsBack = (n: GraphNode): boolean =>
@@ -56,9 +60,7 @@
   }
 
   /** Line from a version down to the one it continued from. */
-  function edge(n: GraphNode): string | null {
-    const p = n.parentId ? byId.get(n.parentId) : undefined
-    if (!p) return null
+  function edge(n: GraphNode, p: GraphNode): string {
     const [xn, yn, xp, yp] = [x(n.lane), y(n.row), x(p.lane), y(p.row)]
     if (xn === xp) return `M ${xn} ${yn} V ${yp}`
     if (xn > xp) return `M ${xp} ${yp} H ${xn - CURVE} Q ${xn} ${yp} ${xn} ${yp - CURVE} V ${yn}`
@@ -77,21 +79,55 @@
 </script>
 
 <div class="graph" style="--row: {ROW}px">
-  <svg {width} height={rows.length * ROW} aria-hidden="true">
+  <svg {width} {height} aria-hidden="true">
     <defs>
-      <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <linearGradient
+        id="{graphId}-fade"
+        gradientUnits="userSpaceOnUse"
+        x1="0"
+        x2="0"
+        y1={height - ROW / 2}
+        y2={height - 4}
+      >
+        <stop offset="0" stop-color="white" />
+        <stop offset="1" stop-color="white" stop-opacity="0" />
+      </linearGradient>
+      <mask id="{graphId}-continuation" maskUnits="userSpaceOnUse" x="0" y="0" {width} {height}>
+        <rect {width} {height} fill="url(#{graphId}-fade)" />
+      </mask>
+      <marker
+        id="{graphId}-arrow"
+        viewBox="0 0 10 10"
+        refX="9"
+        refY="5"
+        markerWidth="7"
+        markerHeight="7"
+        orient="auto"
+      >
         <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--ok)" />
       </marker>
     </defs>
-    {#each graph.nodes as n (n.id)}
-      {@const d = edge(n)}
-      {#if d && n.row < limit}
-        <path {d} class="line" class:main={n.main && byId.get(n.parentId ?? '')?.main} />
+    {#each rows as n (n.id)}
+      {@const parent = n.parentId ? byId.get(n.parentId) : undefined}
+      {#if parent}
+        <path
+          d={edge(n, parent)}
+          class="line"
+          class:main={n.main && parent.main}
+          mask={continuationMask(parent.row)}
+        />
       {/if}
     {/each}
     {#each rows as n (n.id)}
       {@const d = restoreEdge(n)}
-      {#if d}<path {d} class="restore" marker-end="url(#arrow)" />{/if}
+      {#if d}
+        <path
+          {d}
+          class="restore"
+          marker-end="url(#{graphId}-arrow)"
+          mask={continuationMask(byId.get(n.restoredFrom ?? '')?.row)}
+        />
+      {/if}
     {/each}
     {#each rows as n (n.id)}
       <g class="dot" class:main={n.main} class:latest={n.latest}>

@@ -32,7 +32,7 @@
 
   // Refresh history whenever the world's shared state moves.
   $effect(() => {
-    void [world.acceptedContentId, world.liveContentId, world.status]
+    void [world.acceptedContentId, world.liveContentId, world.status, world.policy.keepVersions]
     void act(() => call<{ graph: Graph }>('history', world.id)).then((h) => {
       if (h) graph = h.graph
     })
@@ -219,13 +219,17 @@
       limit={showAll ? shown : Math.min(10, shown)}
       onrestore={restore}
     />
-    {#if shown > 10}
-      <button class="ghost more" onclick={() => (showAll = !showAll)}
-        >{showAll ? 'Show fewer' : `Show older (${shown - 10})`}</button
-      >
-    {/if}
-    {#if anyCleared && (showAll || shown <= 10)}
-      <p class="faint small">Older versions were cleared to save space.</p>
+    {#if anyCleared || shown > 10}
+      <footer class="history-footer row wrap">
+        {#if anyCleared}
+          <p class="muted small">Older versions were cleared by the history limit.</p>
+        {/if}
+        {#if shown > 10}
+          <button class="ghost more" aria-expanded={showAll} onclick={() => (showAll = !showAll)}
+            >{showAll ? 'Show fewer' : `Show older (${shown - 10})`}</button
+          >
+        {/if}
+      </footer>
     {/if}
   {/if}
 </section>
@@ -358,8 +362,12 @@
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: 12px;
   }
+  .history-footer {
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+  }
   .more {
-    align-self: flex-start;
+    margin-left: auto;
   }
   .rules {
     display: grid;
