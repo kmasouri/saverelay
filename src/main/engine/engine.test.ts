@@ -318,6 +318,43 @@ describe('three friends sharing one world', () => {
     expect(logged('Alice', 'world.applied')).toContainEqual(expect.objectContaining({ from: ['Bob'] }))
   })
 
+  it.each(['none', 'new file', 'modified file'] as const)(
+    'ignores an old autosave returning after restore, but publishes real progress: %s',
+    async (progress) => {
+      const alice = devices.a
+      const worldId = world(alice).id
+      await writeSave(alice, 'world.a7s', 'current-save', 2_000)
+      await rounds()
+      const baseline = (await alice.engine.loadHistory(worldId)).groups[0].contentId
+      await writeSave(alice, 'Autosave 442.a7s', 'old-autosave', 1_500)
+      await rounds()
+      await alice.engine.restoreVersion(worldId, baseline)
+      await rounds()
+      expect(existsSync(join(alice.saves, 'Autosave 442.a7s'))).toBe(false)
+      const before = await alice.engine.loadHistory(worldId)
+      const published = logged('Alice', 'world.published').length
+
+      alice.running.add('anno1800.exe')
+      await rounds(2)
+      // A cloud client brings back the same old bytes with a slightly different timestamp.
+      await writeSave(alice, 'Autosave 442.a7s', 'old-autosave', 1_400)
+      alice.running.clear()
+      await rounds()
+      expect((await alice.engine.loadHistory(worldId)).graph.nodes).toHaveLength(before.graph.nodes.length)
+      expect(logged('Alice', 'world.published')).toHaveLength(published)
+      expect(await readSave(alice, 'Autosave 442.a7s')).toBe('old-autosave')
+      for (const d of Object.values(devices)) expect(world(d).status).toBe('up-to-date')
+
+      if (progress === 'none') return
+      const file = progress === 'new file' ? 'Autosave 443.a7s' : 'world.a7s'
+      // Even an old timestamp must not hide previously unseen save contents.
+      await writeSave(alice, file, 'real-progress', 1_300)
+      await rounds()
+      expect(logged('Alice', 'world.published')).toHaveLength(published + 1)
+      for (const d of Object.values(devices)) expect(await readSave(d, file)).toBe('real-progress')
+    },
+  )
+
   it('identical saves from all three deduplicate into one version with three contributors', async () => {
     for (const d of Object.values(devices)) await writeSave(d, 'world.a7s', 'session-end', 3_000)
     await rounds()
