@@ -69,7 +69,11 @@ export class WorldSyncer {
   constructor(private readonly ctx: WorldSyncContext) {}
 
   /** One step of keeping a world in sync, run every tick. Problems are shown on the world, not thrown. */
-  async syncWorld(world: WorldConfig, session: WorldSession, runningProcesses: Set<string>): Promise<void> {
+  async syncWorld(
+    world: WorldConfig,
+    session: WorldSession,
+    runningProcesses: Set<string> | null,
+  ): Promise<void> {
     const { runtime } = session
     const before = { status: runtime.status, detail: runtime.detail }
     await this.syncStep(world, session, runningProcesses)
@@ -96,11 +100,18 @@ export class WorldSyncer {
   private async syncStep(
     world: WorldConfig,
     session: WorldSession,
-    runningProcesses: Set<string>,
+    runningProcesses: Set<string> | null,
   ): Promise<void> {
     const { state, runtime } = session
     const now = this.ctx.now()
     try {
+      if (runningProcesses === null) {
+        // Keep the game/session basis intact and restart settling after detection recovers.
+        state.pendingSig = null
+        state.exitedAt = now
+        setStatus(runtime, 'error', 'Save changes paused: unable to check whether the game is running.')
+        return
+      }
       await this.rollBackInterruptedUpdate(world, state)
       if (!(await isFolder(world.localPath))) {
         setStatus(runtime, 'error', `Save folder not found: ${world.localPath}`)
