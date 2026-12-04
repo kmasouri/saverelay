@@ -85,6 +85,7 @@ export class Engine extends EventEmitter {
   private nextTickTimer: NodeJS.Timeout | null = null
   private currentTick: Promise<void> | null = null
   private runningProcesses = new Set<string>()
+  private processDetectionError: string | null = null
   /** The last check of this PC's clock against real time. */
   private lastClockCheck: { offsetMs: number; checkedAt: number } | null = null
 
@@ -161,7 +162,7 @@ export class Engine extends EventEmitter {
   private async runTick(): Promise<void> {
     await this.transport.poll()
     const runningProcesses = await this.listRunningProcesses()
-    this.runningProcesses = runningProcesses
+    this.runningProcesses = runningProcesses ?? new Set<string>()
     for (const world of this.appConfig.worlds) {
       const session = this.sessionFor(world.id)
       const stateBefore = JSON.stringify(session.state)
@@ -174,13 +175,22 @@ export class Engine extends EventEmitter {
     this.emit('change')
   }
 
-  /** Names of the programs running now. When they can't be listed, no game counts as running. */
-  private async listRunningProcesses(): Promise<Set<string>> {
+  /** Null means unknown: never treat a failed check as evidence the game closed. */
+  private async listRunningProcesses(): Promise<Set<string> | null> {
     try {
-      return await this.deps.detector.running()
+      const running = await this.deps.detector.running()
+      if (this.processDetectionError !== null) {
+        this.deps.log.info({ event: 'process_detection.recovered' }, 'process detection recovered')
+      }
+      this.processDetectionError = null
+      return running
     } catch (err) {
-      this.deps.log.warn({ event: 'process_detection.failed', err }, 'process detection failed')
-      return new Set<string>()
+      const message = err instanceof Error ? err.message : String(err)
+      if (this.processDetectionError !== message) {
+        this.deps.log.warn({ event: 'process_detection.failed', err }, 'process detection failed')
+      }
+      this.processDetectionError = message
+      return null
     }
   }
 
@@ -291,6 +301,7 @@ export class Engine extends EventEmitter {
 
   /** Every so often, per world: deletes old versions' files and old backups, and recounts its size. */
   private async runHousekeeping(): Promise<void> {
+    if (this.processDetectionError !== null) return
     for (const world of this.appConfig.worlds) {
       const now = this.now()
       const session = this.sessions.get(world.id)
@@ -756,6 +767,7 @@ export class Engine extends EventEmitter {
       folderOffers: this.transport.folderOffers,
       sessions: this.sessions,
       runningProcesses: this.runningProcesses,
+      processDetectionError: this.processDetectionError,
       now: () => this.now(),
       findPeer: (deviceId) => this.findPeer(deviceId),
       listUploadsForWorld: (worldId) => this.listUploadsForWorld(worldId),

@@ -26,6 +26,7 @@ export interface SnapshotSources {
   friendRequests: FriendRequest[]
   folderOffers: FolderOffer[]
   sessions: Map<string, WorldSession>
+  processDetectionError: string | null
   runningProcesses: Set<string>
   now: () => number
   findPeer: (deviceId: string) => Peer | undefined
@@ -45,6 +46,7 @@ export function assembleSnapshot(sources: SnapshotSources) {
   }
   return {
     runningGameIds: [...runningGameIds],
+    processDetectionError: sources.processDetectionError,
     device: {
       name: config.deviceName,
       nameChosen: !!config.nameChosen,

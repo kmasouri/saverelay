@@ -108,6 +108,7 @@ interface Device {
   saves: string
   running: Set<string>
   dataDir: string
+  detection: { error: Error | null }
 }
 
 let root: string
@@ -126,11 +127,17 @@ async function makeDevice(name: string, letter: string): Promise<Device> {
   const saves = join(root, name, 'saves')
   await mkdir(saves, { recursive: true })
   const running = new Set<string>()
+  const detection = { error: null as Error | null }
   const engine = await Engine.create({
     dataDir,
     documentsDir: join(root, name, 'docs'),
     syncthing: net.syncthingFor(stId(letter)),
-    detector: { running: async () => running },
+    detector: {
+      running: async () => {
+        if (detection.error) throw detection.error
+        return running
+      },
+    },
     notify: (t, b) => notes.push(`${name}: ${t}: ${b}`),
     log: pino({ base: { device: name } }, { write: (line: string) => void logs.push(JSON.parse(line)) }),
     now: () => clock,
@@ -139,7 +146,7 @@ async function makeDevice(name: string, letter: string): Promise<Device> {
     stableMs: 1000,
   })
   await engine.setDeviceName(name)
-  return { name, engine, saves, running, dataDir }
+  return { name, engine, saves, running, dataDir, detection }
 }
 
 async function writeSave(d: Device, file: string, content: string, mtime: number): Promise<void> {
@@ -361,6 +368,53 @@ describe('three friends sharing one world', () => {
     const { groups } = await devices.a.engine.loadHistory(world(devices.a).id)
     expect(groups[0].contributions.map((c) => c.deviceName).sort()).toEqual(['Alice', 'Bob', 'Cara'])
     for (const d of Object.values(devices)) expect(world(d).status).toBe('up-to-date')
+  })
+
+  it('pauses captures on detection failure, warns once, and resumes after a detected game exits', async () => {
+    const alice = devices.a
+    const published = logged('Alice', 'world.published').length
+    alice.detection.error = new Error('tasklist: Invalid class')
+    await writeSave(alice, 'world.a7s', 'autosave-one', 2_000)
+    await rounds(3)
+    await writeSave(alice, 'world.a7s', 'autosave-two', 3_000)
+    await rounds(3)
+    expect(alice.engine.buildSnapshot().processDetectionError).toBe('tasklist: Invalid class')
+    expect(world(alice).status).toBe('error')
+    expect(world(alice).detail).toContain('Save changes paused')
+    expect(logged('Alice', 'world.published')).toHaveLength(published)
+    expect(logged('Alice', 'process_detection.failed')).toHaveLength(1)
+    expect(await readSave(devices.b)).toBe('v0')
+
+    alice.running.add('anno1800.exe')
+    alice.detection.error = null
+    await rounds(2)
+    expect(alice.engine.buildSnapshot().processDetectionError).toBeNull()
+    expect(world(alice).status).toBe('playing')
+    expect(logged('Alice', 'process_detection.recovered')).toHaveLength(1)
+    expect(logged('Alice', 'world.published')).toHaveLength(published)
+    alice.running.clear()
+    await rounds()
+    expect(logged('Alice', 'world.published')).toHaveLength(published + 1)
+    expect(await readSave(devices.b)).toBe('autosave-two')
+  })
+
+  it('keeps incoming saves staged during detection failures and applies them after recovery', async () => {
+    const cara = devices.c
+    const applied = logged('Cara', 'world.applied').length
+    cara.detection.error = new Error('tasklist: Invalid class')
+    await rounds(2)
+    await writeSave(devices.a, 'world.a7s', 'incoming-save', 2_000)
+    await rounds()
+    expect(world(cara).status).toBe('error')
+    expect(await readSave(cara)).toBe('v0')
+    expect(logged('Cara', 'world.applied')).toHaveLength(applied)
+
+    cara.detection.error = null
+    await rounds()
+    expect(cara.engine.buildSnapshot().processDetectionError).toBeNull()
+    expect(await readSave(cara)).toBe('incoming-save')
+    expect(logged('Cara', 'world.applied')).toHaveLength(applied + 1)
+    expect(world(cara).status).toBe('up-to-date')
   })
 
   it('no live writes while the game runs; the update applies after exit', async () => {

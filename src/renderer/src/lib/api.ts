@@ -106,6 +106,7 @@ export interface AppState {
     betaUpdates: boolean
   }
   transport: { ok: boolean; error: string | null }
+  processDetectionError: string | null
   /** How far off this PC's clock is ("7 minutes ahead"), when it's enough to warn about. */
   clockWarning: string | null
   peers: { deviceId: string; name: string; connected: boolean; lastSeenAt: number; addedAt: number }[]

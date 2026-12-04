@@ -185,6 +185,16 @@
               </div>
             </div>
           {/if}
+          {#if ui.processDetectionError !== null}
+            <div class="card alert banner" role="alert">
+              <strong>Unable to detect running games.</strong>
+              <span class="muted">
+                SaveRelay has paused creating versions and applying shared saves to protect your game. It will
+                retry automatically and resume when detection works again.
+              </span>
+              <button onclick={() => act(() => call('showLog'))}>Show log</button>
+            </div>
+          {/if}
           {#if ui.clockWarning}
             <div class="card alert banner">
               <strong>Your PC's clock is {ui.clockWarning}.</strong>
