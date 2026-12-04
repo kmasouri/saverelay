@@ -6,6 +6,7 @@
 
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { snapshotModifiedAt } from '../../core/history'
 import { contentIdOf } from '../../core/manifest'
 import {
   latestDecisions,
@@ -16,6 +17,7 @@ import {
 } from '../../core/reconcile'
 import {
   compareEvents,
+  isVersion,
   type AppliedEvent,
   type CaptureEvent,
   type FileEntry,
@@ -126,7 +128,7 @@ export class WorldSyncer {
       const scan = await scanFolder(world.localPath, world.include, world.exclude)
       if (scan.sig !== state.liveSig) {
         if (!this.haveChangesSettled(session, scan.sig, now)) return
-        const result = await this.captureLocalChanges(world, session, scan)
+        const result = await this.captureLocalChanges(world, session, scan, events)
         if (result === 'files-still-changing') return
         ;({ events } = await session.store.loadEvents(publicKeys))
         resolution = this.updateResolution(session, events)
@@ -260,6 +262,7 @@ export class WorldSyncer {
     world: WorldConfig,
     session: WorldSession,
     scan: Scan,
+    events: SyncEvent[],
   ): Promise<'recorded' | 'files-still-changing'> {
     const { state, store } = session
     const files: FileEntry[] = []
@@ -273,12 +276,14 @@ export class WorldSyncer {
     if (after.sig !== scan.sig) return this.startSettlingAgain(state)
 
     const contentId = contentIdOf(world.id, files)
-    if (contentId !== state.liveContentId) {
+    if (contentId !== state.liveContentId && !onlyOldFilesReturned(files, state.liveContentId, events)) {
       // A PC that joined to receive doesn't publish the saves it had before; it takes the group's.
       const shouldPublish = files.length > 0 && (state.initialized || world.mode === 'contribute')
       if (shouldPublish) await this.publishVersion(world, session, contentId, files)
       state.liveContentId = contentId
     }
+    // Remember the actual folder signature even when old files returned. Keep the shared
+    // content identity in that case, so reconciliation doesn't remove them or publish them.
     state.liveSig = scan.sig
     state.pendingSig = null
     return 'recorded'
@@ -559,4 +564,31 @@ async function isFolder(path: string): Promise<boolean> {
 
 function sumFileSizes(files: FileEntry[]): number {
   return files.reduce((total, file) => total + file.size, 0)
+}
+
+/** Cloud sync can resurrect old autosaves removed by a restore without any new gameplay. */
+function onlyOldFilesReturned(
+  files: FileEntry[],
+  liveContentId: string | null,
+  events: SyncEvent[],
+): boolean {
+  const versions = events.filter(isVersion)
+  const baseline = versions.find((event) => event.contentId === liveContentId)
+  if (!baseline || files.length <= baseline.files.length) return false
+  const current = new Map(files.map((file) => [file.path, file]))
+  const sameContent = (a: FileEntry, b: FileEntry): boolean => a.size === b.size && a.sha256 === b.sha256
+  // Deletions and edits always go through normal capture, regardless of timestamps.
+  for (const previous of baseline.files) {
+    const file = current.get(previous.path)
+    if (!file || !sameContent(file, previous)) return false
+    current.delete(previous.path)
+  }
+  const newestSave = snapshotModifiedAt(baseline.files)
+  const additions = [...current.values()]
+  if (additions.some((file) => file.mtimeMs >= newestSave)) return false
+  return additions.every((file) =>
+    versions.some((event) =>
+      event.files.some((known) => known.path === file.path && sameContent(known, file)),
+    ),
+  )
 }

@@ -15,7 +15,7 @@ export interface WorldState {
   sessionBasis: string[]
   /** Fingerprint (names, sizes, times) of the live folder when it was last captured or replaced. */
   liveSig: string | null
-  /** Content id of the live folder when it was last captured or replaced. */
+  /** Shared content represented by the live folder, excluding ignored returning old saves. */
   liveContentId: string | null
   /** The live folder has been captured or replaced at least once. */
   initialized: boolean
