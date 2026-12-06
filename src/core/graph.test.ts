@@ -95,6 +95,34 @@ describe('history graph', () => {
     expect(byId(g).c.at).toBe(110)
   })
 
+  it('orders sibling saves by displayed save time even when the older save was captured later', () => {
+    const parent = v('a', [], 'parent', 100)
+    const newer = v('b', [parent.id], 'newer', 300)
+    const older = v('a', [parent.id], 'older', 310)
+    newer.files[0].mtimeMs = 250
+    older.files[0].mtimeMs = 200
+    const pick = decision([older.id, newer.id], newer.id)
+    const g = buildGraph([parent, newer, older, pick])
+    expect(g.nodes.map((n) => n.id)).toEqual(['newer', 'older', 'parent'])
+    const n = byId(g)
+    expect(n.newer.latest).toBe(true)
+    expect(n.newer.lane).toBe(0)
+    expect(n.older.main).toBe(false)
+    expect(n.older.parentId).toBe(parent.id)
+    expect(n.newer.parentId).toBe(parent.id)
+  })
+
+  it('corrects save-file clocks when ordering sibling saves', () => {
+    const parent = v('a', [], 'parent', 100)
+    const b = { ...v('b', [parent.id], 'b', 400), clockOffsetMs: 0 }
+    const c = { ...v('c', [parent.id], 'c', 500), clockOffsetMs: -100 }
+    b.files[0].mtimeMs = 300
+    c.files[0].mtimeMs = 350
+    const g = buildGraph([parent, b, c])
+    expect(g.nodes.map((n) => n.id)).toEqual(['b', 'c', 'parent'])
+    expect(byId(g).c.savedAt).toBe(250)
+  })
+
   it('shows an unresolved fork with every competing version on its own side lane', () => {
     const a = v('a')
     const b = v('b', [a.id])
