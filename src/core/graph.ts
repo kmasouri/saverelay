@@ -102,13 +102,17 @@ export function buildGraph(events: SyncEvent[]): Graph {
     parentOf.set(v.id, known.find((id) => main.has(id)) ?? known[0] ?? null)
   }
 
-  // Newest first, but a version always sits above the one it continued from.
+  const savedAt = (v: VersionEvent): number =>
+    v.kind === 'capture' ? snapshotModifiedAt(v.files) + (fileClockOffset(v) ?? 0) : realTime(v)
+
+  // Order by the save time shown on each row, keeping descendants above parents.
+  // Recording time only breaks ties: an older save may be discovered later.
   const pendingChildren = new Map<string, number>()
   for (const p of parentOf.values()) if (p) pendingChildren.set(p, (pendingChildren.get(p) ?? 0) + 1)
   const ready = [...versions.values()].filter((v) => !pendingChildren.get(v.id))
   const order: VersionEvent[] = []
   while (ready.length) {
-    ready.sort(compareEvents)
+    ready.sort((a, b) => savedAt(a) - savedAt(b) || compareEvents(a, b))
     const v = ready.pop()!
     order.push(v)
     const p = parentOf.get(v.id)
@@ -173,7 +177,7 @@ export function buildGraph(events: SyncEvent[]): Graph {
     reason: v.kind === 'capture' ? v.reason : 'restore',
     deviceId: v.deviceId,
     at: realTime(v),
-    savedAt: v.kind === 'capture' ? snapshotModifiedAt(v.files) + (fileClockOffset(v) ?? 0) : realTime(v),
+    savedAt: savedAt(v),
     parentId: parentOf.get(v.id) ?? null,
     restoredFrom: v.kind === 'restore' && versions.has(v.restoredFrom) ? v.restoredFrom : null,
     main: main.has(v.id),
