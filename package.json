@@ -1,7 +1,7 @@
 {
   "name": "saverelay",
   "productName": "SaveRelay",
-  "version": "0.1.19-rc.3",
+  "version": "0.1.19",
   "description": "Automatic game save sharing between trusted friends",
   "author": "Kayvan Masouri",
   "license": "Unlicense",
