@@ -261,6 +261,29 @@ export class Syncthing {
     )
   }
 
+  /** Local retention must not advertise shared-file deletions to other PCs. */
+  async ignoreRetiredObjects(worldId: string, hashes: string[]): Promise<void> {
+    const url = `/rest/db/ignores?folder=${encodeURIComponent(FOLDER_PREFIX + worldId)}`
+    const { ignore } = await this.get<{ ignore: string[] }>(url)
+    const begin = '// SaveRelay retired objects'
+    const end = '// End SaveRelay retired objects'
+    const preserved: string[] = []
+    let managed = false
+    for (const line of ignore) {
+      if (line === begin) managed = true
+      else if (line === end) managed = false
+      else if (!managed) preserved.push(line)
+    }
+    await this.request('POST', url, {
+      // Syncthing uses the first matching rule. Managed exclusions must precede
+      // any user inclusion rule, or a cleanup could still advertise deletions.
+      ignore: [begin, ...hashes.map((sha) => `/objects/${sha.slice(0, 2)}/${sha}`), end, ...preserved],
+    })
+    // Wait until these paths are ignored before housekeeping unlinks anything.
+    // Removing an ignore also lets a newer snapshot download the object again.
+    await this.scan(worldId)
+  }
+
   async removeFolder(worldId: string): Promise<void> {
     await this.request('DELETE', `/rest/config/folders/${encodeURIComponent(FOLDER_PREFIX + worldId)}`).catch(
       () => undefined,

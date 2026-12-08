@@ -3,6 +3,7 @@
 
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pino } from 'pino'
@@ -15,6 +16,7 @@ interface FakeFolder {
   path: string
   devices: string[]
   label: string
+  ignored: Set<string>
 }
 
 class FakeNet {
@@ -24,6 +26,7 @@ class FakeNet {
   need = new Map<string, number>()
   /** Connection attempts each device's transport reports, keyed by that device's id. */
   pending = new Map<string, { deviceId: string; name: string; address: string }[]>()
+  ignoreFailures = new Set<string>()
 
   syncthingFor(myId: string): Syncthing {
     const net = this
@@ -34,11 +37,21 @@ class FakeNet {
       async ensureDevice() {},
       async removeDevice() {},
       async scan() {},
+      async ignoreRetiredObjects(worldId: string, hashes: string[]) {
+        if (net.ignoreFailures.has(myId)) throw new Error('Ignore update failed')
+        net.folders.get(myId)!.get(FOLDER_PREFIX + worldId)!.ignored = new Set(hashes)
+      },
       async needBytes(_worldId: string, deviceId: string) {
         return net.need.get(deviceId) ?? 0
       },
       async ensureFolder(worldId: string, label: string, path: string, devices: string[]) {
-        net.folders.get(myId)!.set(FOLDER_PREFIX + worldId, { path, devices, label })
+        const folders = net.folders.get(myId)!
+        folders.set(FOLDER_PREFIX + worldId, {
+          path,
+          devices,
+          label,
+          ignored: folders.get(FOLDER_PREFIX + worldId)?.ignored ?? new Set(),
+        })
       },
       async removeFolder(worldId: string) {
         net.folders.get(myId)!.delete(FOLDER_PREFIX + worldId)
@@ -79,21 +92,22 @@ class FakeNet {
         for (const [folderId, src] of fa) {
           const dst = fb.get(folderId)
           if (!dst || !src.devices.includes(b) || !dst.devices.includes(a)) continue
-          await copyMissing(src.path, dst.path)
+          await copyMissing(src.path, dst.path, new Set([...src.ignored, ...dst.ignored]))
         }
       }
     }
   }
 }
 
-async function copyMissing(from: string, to: string): Promise<void> {
+async function copyMissing(from: string, to: string, ignored = new Set<string>()): Promise<void> {
   for (const entry of await readdir(from, { withFileTypes: true })) {
     if (entry.name.endsWith('.sr-tmp') || entry.name === '.stignore') continue
+    if (ignored.has(entry.name)) continue
     const s = join(from, entry.name)
     const d = join(to, entry.name)
     if (entry.isDirectory()) {
       await mkdir(d, { recursive: true })
-      await copyMissing(s, d)
+      await copyMissing(s, d, ignored)
     } else if (!existsSync(d)) {
       await cp(s, d)
     }
@@ -218,6 +232,29 @@ afterEach(async () => {
 })
 
 describe('three friends sharing one world', () => {
+  it('keeps retired files until the transport confirms they are ignored, then retries cleanup', async () => {
+    const { a, c } = devices
+    const worldId = world(a).id
+    const oldHash = createHash('sha256').update('v0').digest('hex')
+    const oldObject = join(c.dataDir, 'staging', worldId, 'objects', oldHash.slice(0, 2), oldHash)
+    await writeSave(a, 'world.a7s', 'new-save', 2000)
+    await rounds()
+    net.ignoreFailures.add(stId('C'))
+    await a.engine.setKeepVersions(worldId, 1)
+    for (const d of [devices.b, c])
+      await copyMissing(
+        join(a.dataDir, 'staging', worldId, 'events'),
+        join(d.dataDir, 'staging', worldId, 'events'),
+      )
+    await rounds(3)
+    expect(existsSync(oldObject)).toBe(true)
+    expect(logged(c.name, 'world.clean_up.failed').length).toBeGreaterThan(0)
+    net.ignoreFailures.clear()
+    await rounds(3)
+    expect(existsSync(oldObject)).toBe(false)
+    expect(await readSave(c)).toBe('new-save')
+  })
+
   it('clears files of versions past the group limit, keeping the latest and recent ones', async () => {
     const worldId = world(devices.a).id
     for (let i = 1; i <= 8; i++) {
