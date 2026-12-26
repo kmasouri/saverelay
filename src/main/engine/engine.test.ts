@@ -232,6 +232,32 @@ afterEach(async () => {
 })
 
 describe('three friends sharing one world', () => {
+  it('allows a valid save to reuse a retired object while rejected history pauses cleanup', async () => {
+    const { a, b } = devices
+    const worldId = world(a).id
+    await writeSave(a, 'world.a7s', 'next-save', 2000)
+    await rounds()
+    await a.engine.setKeepVersions(worldId, 1)
+    await rounds()
+    const oldHash = createHash('sha256').update('v0').digest('hex')
+    expect(
+      net.folders
+        .get(stId('B'))!
+        .get(FOLDER_PREFIX + worldId)!
+        .ignored.has(oldHash),
+    ).toBe(true)
+    const untrusted = join(b.dataDir, 'staging', worldId, 'events', 'untrusted-device')
+    await mkdir(untrusted, { recursive: true })
+    await writeFile(join(untrusted, 'invalid.json'), '{}')
+    await writeSave(a, 'archive.a7s', 'v0', 1000)
+    await writeSave(a, 'world.a7s', 'latest-save', 3000)
+    await rounds()
+    expect(world(b).warnings.join()).toContain('untrusted device')
+    expect(world(b).status).toBe('up-to-date')
+    expect(await readSave(b)).toBe('latest-save')
+    expect(await readSave(b, 'archive.a7s')).toBe('v0')
+  })
+
   it('keeps retired files until the transport confirms they are ignored, then retries cleanup', async () => {
     const { a, c } = devices
     const worldId = world(a).id
