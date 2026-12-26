@@ -54,6 +54,58 @@ export interface Graph {
   names: Record<string, string>
 }
 
+export interface HistoryPage {
+  graph: Graph
+  links: GraphNode[]
+  versionStorage: Record<string, VersionStorage>
+  offset: number
+  total: number
+  revision: number
+}
+
+/** The next available graph row or lane, without re-sorting the entire queue. */
+class MinHeap<T> {
+  private readonly items: T[] = []
+
+  constructor(private readonly compare: (a: T, b: T) => number) {}
+
+  peek(): T | undefined {
+    return this.items[0]
+  }
+
+  push(item: T): void {
+    const items = this.items
+    let index = items.length
+    items.push(item)
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2)
+      if (this.compare(items[parent], item) <= 0) break
+      items[index] = items[parent]
+      index = parent
+    }
+    items[index] = item
+  }
+
+  pop(): T | undefined {
+    const items = this.items
+    if (!items.length) return undefined
+    const first = items[0]
+    const last = items.pop()!
+    if (!items.length) return first
+    let index = 0
+    while (index * 2 + 1 < items.length) {
+      const left = index * 2 + 1
+      const right = left + 1
+      const next = right < items.length && this.compare(items[right], items[left]) < 0 ? right : left
+      if (this.compare(last, items[next]) <= 0) break
+      items[index] = items[next]
+      index = next
+    }
+    items[index] = last
+    return first
+  }
+}
+
 export function buildGraph(events: SyncEvent[]): Graph {
   const sorted = [...events].sort(compareEvents)
   const versions = new Map<string, VersionEvent>()
@@ -102,18 +154,22 @@ export function buildGraph(events: SyncEvent[]): Graph {
     parentOf.set(v.id, known.find((id) => main.has(id)) ?? known[0] ?? null)
   }
 
-  const savedAt = (v: VersionEvent): number =>
-    v.kind === 'capture' ? snapshotModifiedAt(v.files) + (fileClockOffset(v) ?? 0) : realTime(v)
+  const savedTimes = new Map(
+    [...versions.values()].map((v) => [
+      v.id,
+      v.kind === 'capture' ? snapshotModifiedAt(v.files) + (fileClockOffset(v) ?? 0) : realTime(v),
+    ]),
+  )
+  const savedAt = (v: VersionEvent): number => savedTimes.get(v.id)!
 
   // Order by the save time shown on each row, keeping descendants above parents.
   // Recording time only breaks ties: an older save may be discovered later.
   const pendingChildren = new Map<string, number>()
   for (const p of parentOf.values()) if (p) pendingChildren.set(p, (pendingChildren.get(p) ?? 0) + 1)
-  const ready = [...versions.values()].filter((v) => !pendingChildren.get(v.id))
+  const ready = new MinHeap<VersionEvent>((a, b) => savedAt(b) - savedAt(a) || compareEvents(b, a))
+  for (const v of versions.values()) if (!pendingChildren.get(v.id)) ready.push(v)
   const order: VersionEvent[] = []
-  while (ready.length) {
-    ready.sort((a, b) => savedAt(a) - savedAt(b) || compareEvents(a, b))
-    const v = ready.pop()!
+  for (let v = ready.pop(); v; v = ready.pop()) {
     order.push(v)
     const p = parentOf.get(v.id)
     if (p) {
@@ -144,13 +200,16 @@ export function buildGraph(events: SyncEvent[]): Graph {
     }
   }
   const span = (c: Chain): [number, number] => [row.get(c.tip)!, row.get(c.fork ?? c.ids[0])!]
-  const taken: [number, number][][] = []
-  for (const c of [...chains].sort((a, b) => span(a)[0] - span(b)[0])) {
+  const activeLanes = new MinHeap<{ lane: number; bottom: number }>((a, b) => a.bottom - b.bottom)
+  const freeLanes = new MinHeap<number>((a, b) => a - b)
+  let nextLane = 1
+  for (const c of chains.sort((a, b) => span(a)[0] - span(b)[0])) {
     const [top, bottom] = span(c)
-    let lane = 1
-    while ((taken[lane] ?? []).some(([t, b]) => !(bottom < t || b < top))) lane++
-    ;(taken[lane] ??= []).push([top, bottom])
-    c.lane = lane
+    for (let active = activeLanes.peek(); active && active.bottom < top; active = activeLanes.peek()) {
+      freeLanes.push(activeLanes.pop()!.lane)
+    }
+    c.lane = freeLanes.pop() ?? nextLane++
+    activeLanes.push({ lane: c.lane, bottom })
   }
 
   // Where each device is: its newest version or applied event.
@@ -187,7 +246,7 @@ export function buildGraph(events: SyncEvent[]): Graph {
     here: here.get(v.id) ?? [],
     cleared: cleared(v),
   }))
-  return { nodes, lanes: Math.max(1, ...nodes.map((n) => n.lane + 1)), keepVersions: keep, names }
+  return { nodes, lanes: nodes.reduce((max, n) => Math.max(max, n.lane + 1), 1), keepVersions: keep, names }
 }
 
 /**
@@ -195,12 +254,8 @@ export function buildGraph(events: SyncEvent[]): Graph {
  * known version mentions are never listed: they may belong to a friend's new
  * version whose record hasn't arrived yet.
  */
-export function filesToClear(events: SyncEvent[]): Set<string> {
-  const cleared = new Set(
-    buildGraph(events)
-      .nodes.filter((n) => n.cleared)
-      .map((n) => n.id),
-  )
+export function filesToClear(events: SyncEvent[], graph = buildGraph(events)): Set<string> {
+  const cleared = new Set(graph.nodes.filter((n) => n.cleared).map((n) => n.id))
   const keep = new Set<string>()
   const drop = new Set<string>()
   for (const e of events) {

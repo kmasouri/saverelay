@@ -10,7 +10,13 @@ import { EventEmitter } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { resolve as resolvePath } from 'node:path'
 import { GAMES, type Placeholder } from '../../core/games'
-import { buildGraph, type Graph, type VersionStorage } from '../../core/graph'
+import {
+  buildGraph,
+  type Graph,
+  type GraphNode,
+  type HistoryPage,
+  type VersionStorage,
+} from '../../core/graph'
 import { buildHistory, type ContentGroup } from '../../core/history'
 import { decodeInvite, encodeInvite, signEvent } from '../../core/identity'
 import { currentPolicy, latestDecisions, resolveAcceptedVersion, type Resolution } from '../../core/reconcile'
@@ -21,6 +27,7 @@ import {
   isVersion,
   type Policy,
   type SyncEvent,
+  type VersionEvent,
 } from '../../core/types'
 import { MAX_KEEP_VERSIONS } from '../../core/versionLimits'
 import { forWorld, type Logger } from '../logger'
@@ -78,6 +85,10 @@ const POLICIES: Policy[] = ['ask', 'latest-modified', 'preferred-device']
 export class Engine extends EventEmitter {
   /** One per shared save, by world id. */
   private readonly sessions = new Map<string, WorldSession>()
+  private readonly historyGraphs = new WeakMap<
+    SyncEvent[],
+    { graph: Graph; byId: Map<string, GraphNode>; byContent: Map<string, VersionEvent> }
+  >()
   private readonly folders: DataFolders
   private readonly transport: TransportPoller
   private readonly worldSyncer: WorldSyncer
@@ -100,6 +111,13 @@ export class Engine extends EventEmitter {
       syncthing: deps.syncthing,
       config: appConfig,
       stagingFolder: (worldId) => this.folders.stagingFolder(worldId),
+      prepareWorldShare: async (world) => {
+        const session = this.sessionFor(world.id)
+        if (
+          await session.store.prepareArchiveSharing(this.buildPublicKeyMap(), () => this.archivePeers(world))
+        )
+          this.transport.markForRescan(world.id)
+      },
       createInviteCode: () => this.createInviteCode(),
       persistConfig: () => this.persistConfig(),
       log: deps.log,
@@ -147,6 +165,7 @@ export class Engine extends EventEmitter {
     if (this.nextTickTimer) clearTimeout(this.nextTickTimer)
     this.nextTickTimer = null
     await this.currentTick
+    for (const session of this.sessions.values()) session.store.close()
   }
 
   /** Runs one tick, or joins the one already running. */
@@ -200,6 +219,7 @@ export class Engine extends EventEmitter {
   private async openWorldSession(world: WorldConfig): Promise<void> {
     const store = new WorldStore(this.folders.stagingFolder(world.id), world.id)
     await store.init()
+    await store.advertiseArchiveSupport(this.appConfig.identity, this.appConfig.deviceName)
     const savedState = await readSavedState(this.folders.stateFile(world.id))
     this.sessions.set(world.id, {
       state: createWorldState(savedState),
@@ -320,6 +340,7 @@ export class Engine extends EventEmitter {
         const freedByVersions = await deleteFilesOfOldVersions(
           session.store,
           this.buildPublicKeyMap(),
+          (events) => this.historyGraph(events).graph,
           (retired) => this.transport.ignoreRetiredObjects(world.id, retired),
           due,
         )
@@ -328,6 +349,8 @@ export class Engine extends EventEmitter {
         session.lastHousekeepingAt = now
         session.lastKeepVersions = keepVersions
         const freed = (freedByVersions ?? 0) + (await deleteOldBackups(this.folders.backupsFolder(world.id)))
+        if (freedByVersions !== null && this.deps.syncthing?.running)
+          await this.compactHistory(world, session)
         if (freed) {
           const freedMegabytes = (freed / 1024 ** 2).toFixed(1)
           forWorld(this.deps.log, world).info(
@@ -347,6 +370,29 @@ export class Engine extends EventEmitter {
         )
       }
     }
+  }
+
+  private archivePeers(world: WorldConfig): string[] {
+    return activePeersFor(this.appConfig.peers, world).map((peer) => peer.deviceId)
+  }
+
+  private async compactHistory(world: WorldConfig, session: WorldSession): Promise<void> {
+    const keys = this.buildPublicKeyMap()
+    const { events } = await session.store.loadEvents(keys)
+    const retired = new Set(
+      this.historyGraph(events)
+        .graph.nodes.filter((node) => node.cleared)
+        .map((node) => node.id),
+    )
+    if (!retired.size) return
+    const changed = await session.store.compactHistory(
+      keys,
+      this.appConfig.identity.deviceId,
+      () => this.archivePeers(world),
+      retired,
+      () => this.transport.scanHistory(world.id),
+    )
+    if (changed) this.transport.markForRescan(world.id)
   }
 
   // ---- uploads -------------------------------------------------------------
@@ -596,6 +642,7 @@ export class Engine extends EventEmitter {
     const world = this.getWorldOrThrow(worldId)
     await this.deps.syncthing?.removeFolder(worldId)
     this.appConfig.worlds = this.appConfig.worlds.filter((candidate) => candidate.id !== worldId)
+    this.sessionFor(worldId).store.close()
     this.sessions.delete(worldId)
     await this.persistConfig()
     forWorld(this.deps.log, world).info({ event: 'world.removed' }, `Stopped sharing world ${world.name}`)
@@ -723,6 +770,44 @@ export class Engine extends EventEmitter {
 
   // ---- read models ---------------------------------------------------------
 
+  private historyGraph(events: SyncEvent[]) {
+    const cached = this.historyGraphs.get(events)
+    if (cached) return cached
+    const graph = buildGraph(events)
+    const byContent = new Map<string, VersionEvent>()
+    for (const event of events) if (isVersion(event)) byContent.set(event.contentId, event)
+    const result = { graph, byId: new Map(graph.nodes.map((node) => [node.id, node])), byContent }
+    this.historyGraphs.set(events, result)
+    return result
+  }
+
+  async loadHistoryPage(worldId: string, offset: number, knownRevision?: number): Promise<HistoryPage> {
+    this.getWorldOrThrow(worldId)
+    const { store } = this.sessionFor(worldId)
+    const { events, revision } = await store.loadEvents(this.buildPublicKeyMap())
+    const { graph, byId, byContent } = this.historyGraph(events)
+    const start = knownRevision === revision ? offset : 0
+    const nodes = graph.nodes.slice(start, start + (start === 0 ? 10 : 20))
+    const links = new Map<string, GraphNode>()
+    const visible = new Set(nodes.map((node) => node.id))
+    for (const node of nodes) {
+      for (const id of [node.parentId, node.restoredFrom]) {
+        const linked = id && byId.get(id)
+        if (linked && !visible.has(linked.id)) links.set(linked.id, linked)
+      }
+    }
+    const contents = new Set(nodes.map((node) => node.contentId))
+    const versions = [...contents].map((id) => byContent.get(id)!)
+    return {
+      graph: { ...graph, nodes },
+      links: [...links.values()],
+      versionStorage: await measureVersionStorage(store, versions),
+      offset: start,
+      total: graph.nodes.length,
+      revision,
+    }
+  }
+
   async loadHistory(worldId: string): Promise<{
     groups: (ContentGroup & { accepted: boolean; live: boolean })[]
     decisions: unknown[]
@@ -745,7 +830,7 @@ export class Engine extends EventEmitter {
       .slice(0, HISTORY_DECISIONS_SHOWN)
       .map((event) => ({ ...event, sig: undefined }))
     const versionStorage = await measureVersionStorage(session.store, groups)
-    return { groups, decisions, graph: buildGraph(events), versionStorage }
+    return { groups, decisions, graph: this.historyGraph(events).graph, versionStorage }
   }
 
   /** Saves of known games found on this PC, most recently played first. */

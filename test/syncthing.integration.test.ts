@@ -1,13 +1,17 @@
 // End-to-end transport test with two real Syncthing instances on localhost.
 // Runs only when SYNCTHING_BIN points at a Syncthing binary (CI fetches one).
 
+import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pino } from 'pino'
 import { afterAll, describe, expect, it } from 'vitest'
+import { signEvent } from '../src/core/identity'
 import { Engine } from '../src/main/engine/engine'
+import { ARCHIVE_RECORDS } from '../src/main/engine/historyIndex'
+import { WorldStore } from '../src/main/engine/store'
 import { Syncthing } from '../src/main/engine/syncthing'
 
 const BIN = process.env.SYNCTHING_BIN
@@ -228,6 +232,56 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
       expect(history.versionStorage[olderId]).toMatchObject({ available: false, localBytes: 0 })
       expect(await readFile(join(saves, 'world.sav'), 'utf8')).toBe('alice-progress-4')
     }
+
+    const history = await a.engine.loadHistory(worldId)
+    const latest = history.graph.nodes.find((node) => node.latest)!
+    const manifest = history.groups.find((group) => group.contentId === latest.contentId)!.files
+    const { identity } = a.engine.config
+    const aliceRoot = join(root, 'Alice', 'data', 'staging', worldId)
+    const bobRoot = join(root, 'Bob', 'data', 'staging', worldId)
+    const store = new WorldStore(aliceRoot, worldId)
+    let parent = latest.id
+    for (let i = 0; i < ARCHIVE_RECORDS; i++) {
+      const event = signEvent(
+        {
+          schema: 1,
+          id: randomUUID(),
+          deviceId: identity.deviceId,
+          deviceName: 'Alice',
+          worldId,
+          kind: 'capture',
+          reason: 'local',
+          at: Date.now() + i,
+          parents: [parent],
+          contentId: latest.contentId,
+          files: manifest,
+        },
+        identity,
+      )
+      await store.writeEvent(event)
+      parent = event.id
+    }
+    await a.st.scan(worldId, 'events')
+    await until(
+      'Bob to index the extra versions',
+      async () =>
+        (await b.engine.loadHistoryPage(worldId, 0)).total === history.graph.nodes.length + ARCHIVE_RECORDS,
+    )
+    await a.engine.setKeepVersions(worldId, 1)
+    const dirname = join('events', identity.deviceId)
+    await until('the verified history pack to reach Bob', async () =>
+      (await readdir(join(bobRoot, dirname))).some((name) => name.endsWith('.gz')),
+    )
+    await until(
+      'the author to prune loose copies covered by the pack',
+      async () =>
+        (await readdir(join(aliceRoot, dirname))).filter((name) => name.endsWith('.json')).length <
+        ARCHIVE_RECORDS,
+    )
+    const packed = await b.engine.loadHistory(worldId)
+    expect(packed.graph.nodes).toHaveLength(history.graph.nodes.length + ARCHIVE_RECORDS)
+    expect(packed.graph.nodes.find((node) => node.latest)?.id).toBe(parent)
+    expect(await readFile(join(b.saves, 'world.sav'), 'utf8')).toBe('alice-progress-4')
   })
 
   it('turns a one-sided add into a friend request the other side accepts', { timeout: 300_000 }, async () => {

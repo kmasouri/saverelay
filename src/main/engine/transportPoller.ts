@@ -16,6 +16,7 @@ export interface TransportPollerContext {
   syncthing: Syncthing | null
   config: AppConfig
   stagingFolder: (worldId: string) => string
+  prepareWorldShare: (world: WorldConfig) => Promise<void>
   createInviteCode: () => string
   persistConfig: () => Promise<void>
   log: Logger
@@ -104,7 +105,15 @@ export class TransportPoller {
     const syncthing = this.ctx.syncthing
     if (!syncthing?.running) return
     const syncthingIds = activePeersFor(this.ctx.config.peers, world).map((peer) => peer.syncthingId)
+    await this.ctx.prepareWorldShare(world)
     await syncthing.ensureFolder(world.id, world.name, this.ctx.stagingFolder(world.id), syncthingIds)
+  }
+
+  async scanHistory(worldId: string): Promise<boolean> {
+    const syncthing = this.ctx.syncthing
+    if (!syncthing?.running) return false
+    await syncthing.scan(worldId, 'events')
+    return true
   }
 
   /** Asks the transport to look again at worlds whose shared history changed on this PC. */

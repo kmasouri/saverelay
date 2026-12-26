@@ -3,17 +3,26 @@
 //
 //   <root>/world.json                       written once by the creator
 //   <root>/objects/<aa>/<sha256>            content-addressed file blobs
-//   <root>/events/<deviceId>/<eventId>.json signed events; each device writes only its own dir
+//   <root>/events/<deviceId>/<eventId>.json signed events
+//   <root>/events/<deviceId>/!archive-*.gz  packs of retired versions, preserving individual signatures
 
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Transform } from 'node:stream'
-import { verifyEvent } from '../../core/identity'
-import type { FileEntry, SignedEvent, SyncEvent } from '../../core/types'
-import { parseEvent } from '../../core/validate'
+import { promisify } from 'node:util'
+import { gzip } from 'node:zlib'
+import { signEvent, type Identity } from '../../core/identity'
+import { SCHEMA, type FileEntry, type SignedEvent } from '../../core/types'
+import {
+  ARCHIVE_RECORDS,
+  ARCHIVE_SUPPORT_FILE,
+  encodeArchive,
+  HistoryIndex,
+  MAX_ARCHIVE_BYTES,
+} from './historyIndex'
 import { TMP_SUFFIX, hashFile } from './scanner'
 
 export interface WorldMeta {
@@ -24,20 +33,33 @@ export interface WorldMeta {
   createdAt: number
 }
 
-export async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
+const zip = promisify(gzip)
+
+export function writeJsonAtomic(path: string, value: unknown): Promise<void> {
+  return writeAtomic(path, JSON.stringify(value, null, 2))
+}
+
+async function writeAtomic(path: string, value: string | Buffer): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   const tmp = `${path}.${randomUUID().slice(0, 8)}${TMP_SUFFIX}`
-  await writeFile(tmp, JSON.stringify(value, null, 2))
+  await writeFile(tmp, value)
   await rename(tmp, path)
 }
 
 export class WorldStore {
-  private cache = new Map<string, { mtimeMs: number; event: SignedEvent | null }>()
+  private readonly history: HistoryIndex
+  private archiveWork = Promise.resolve(false)
 
   constructor(
     readonly root: string,
     readonly worldId: string,
-  ) {}
+  ) {
+    this.history = new HistoryIndex(join(root, 'events'), worldId)
+  }
+
+  close(): void {
+    this.history.close()
+  }
 
   async init(meta?: WorldMeta): Promise<void> {
     await mkdir(join(this.root, 'objects'), { recursive: true })
@@ -134,56 +156,108 @@ export class WorldStore {
     await writeJsonAtomic(join(this.root, 'events', event.deviceId, `${event.id}.json`), event)
   }
 
-  /**
-   * Loads every structurally valid event signed by a known device key.
-   * Unknown authors and bad signatures are reported, never applied.
-   */
-  async loadEvents(keys: Map<string, string>): Promise<{ events: SyncEvent[]; rejected: string[] }> {
-    const events: SyncEvent[] = []
-    const rejected: string[] = []
-    const eventsDir = join(this.root, 'events')
-    let authors: string[] = []
-    try {
-      authors = await readdir(eventsDir)
-    } catch {
-      return { events, rejected }
-    }
-    for (const author of authors) {
-      const publicKey = keys.get(author)
-      let names: string[]
-      try {
-        names = (await readdir(join(eventsDir, author))).filter((n) => n.endsWith('.json'))
-      } catch {
-        continue
+  loadEvents(keys: Map<string, string>) {
+    return this.history.load(keys)
+  }
+
+  async advertiseArchiveSupport(identity: Identity, deviceName: string): Promise<void> {
+    const path = join(this.root, 'events', identity.deviceId, ARCHIVE_SUPPORT_FILE)
+    await writeJsonAtomic(
+      path,
+      signEvent(
+        {
+          schema: SCHEMA,
+          id: ARCHIVE_SUPPORT_FILE,
+          worldId: this.worldId,
+          deviceId: identity.deviceId,
+          deviceName,
+          at: 0,
+          kind: 'applied',
+          contentId: '0'.repeat(64),
+          versionIds: [],
+        },
+        identity,
+      ),
+    )
+  }
+
+  /** Packs originals losslessly, preserving each signature and the entire save lineage. */
+  compactHistory(
+    keys: Map<string, string>,
+    author: string,
+    peers: () => string[],
+    retired: Set<string>,
+    publish: () => Promise<boolean>,
+  ): Promise<boolean> {
+    return this.runArchiveWork(async () => {
+      const loaded = await this.loadEvents(keys)
+      if (loaded.rejected.length || !peers().every((id) => this.history.supportsArchives(id))) return false
+      const packed = new Map(this.history.archivedEvents().map((event) => [event.id, event.sig]))
+      const originals = this.history.looseIds(author)
+      const eligible = loaded.events.filter(
+        (event) =>
+          event.deviceId === author &&
+          originals.has(event.id) &&
+          retired.has(event.id) &&
+          !packed.has(event.id),
+      )
+      let changed = false
+      for (let start = 0; start + ARCHIVE_RECORDS <= eligible.length; start += ARCHIVE_RECORDS) {
+        const batch = eligible.slice(start, start + ARCHIVE_RECORDS)
+        const json = encodeArchive(batch)
+        if (Buffer.byteLength(json) > MAX_ARCHIVE_BYTES) continue
+        const path = join(this.root, 'events', author, `!archive-${randomUUID()}.gz`)
+        await writeAtomic(path, await zip(json))
+        changed = true
       }
-      if (!publicKey) {
-        if (names.length) rejected.push(`${names.length} event(s) from untrusted device ${author}`)
-        continue
+      // Have Syncthing register the packs before removing any loose originals.
+      // Receiving clients independently verify a pack before dropping duplicates.
+      const current = changed ? await this.loadEvents(keys) : loaded
+      if (current.rejected.length) return changed
+      const duplicates = this.archivedOriginals(current.events).filter(
+        ({ event, loose }) => loose && retired.has(event.id),
+      )
+      if (
+        !duplicates.length ||
+        !(await publish()) ||
+        !peers().every((id) => this.history.supportsArchives(id))
+      )
+        return changed
+      for (const { event } of duplicates) {
+        await rm(join(this.root, 'events', event.deviceId, `${event.id}.json`), { force: true })
       }
-      for (const name of names) {
-        const file = join(eventsDir, author, name)
-        let mtimeMs: number
-        try {
-          mtimeMs = (await stat(file)).mtimeMs
-        } catch {
-          continue
-        }
-        let cached = this.cache.get(file)
-        if (!cached || cached.mtimeMs !== mtimeMs) {
-          let event: SignedEvent | null = null
-          try {
-            const parsed = parseEvent(JSON.parse(await readFile(file, 'utf8')), this.worldId, author)
-            if (parsed && `${parsed.id}.json` === name && verifyEvent(parsed, publicKey)) event = parsed
-          } catch {
-            event = null
-          }
-          cached = { mtimeMs, event }
-          this.cache.set(file, cached)
-        }
-        if (cached.event) events.push(cached.event)
-        else rejected.push(`invalid event ${author}/${name}`)
+      return true
+    })
+  }
+
+  /** An older peer must be able to read the original records when we offer the folder. */
+  prepareArchiveSharing(keys: Map<string, string>, peers: () => string[]): Promise<boolean> {
+    return this.runArchiveWork(async () => {
+      const { events } = await this.loadEvents(keys)
+      if (peers().every((id) => this.history.supportsArchives(id))) return false
+      const missing = this.archivedOriginals(events).filter(({ loose }) => !loose)
+      for (const { event } of missing) await this.writeEvent(event)
+      return missing.length > 0
+    })
+  }
+
+  private archivedOriginals(events: SignedEvent[]): { event: SignedEvent; loose: boolean }[] {
+    const originals = new Map<string, Set<string>>()
+    const archived = new Set(this.history.archivedEvents().map((event) => event.sig))
+    return events.flatMap((event) => {
+      if (!archived.has(event.sig)) return []
+      let names = originals.get(event.deviceId)
+      if (!names) {
+        names = this.history.looseIds(event.deviceId)
+        originals.set(event.deviceId, names)
       }
-    }
-    return { events, rejected }
+      return [{ event, loose: names.has(event.id) }]
+    })
+  }
+
+  private runArchiveWork(work: () => Promise<boolean>): Promise<boolean> {
+    const pending = this.archiveWork.then(work)
+    this.archiveWork = pending.catch(() => false)
+    return pending
   }
 }

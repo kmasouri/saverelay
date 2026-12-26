@@ -120,7 +120,13 @@ function createHandlers({
       engine.dismissOverruled(requireString(worldId, 64), requireString(decisionId, 64)),
     restore: (worldId, contentId) =>
       engine.restoreVersion(requireString(worldId, 64), requireString(contentId, 64)),
-    history: (worldId) => engine.loadHistory(requireString(worldId, 64)),
+    history: (worldId, offset = 0, revision) => {
+      if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0)
+        throw new Error('Invalid history offset')
+      if (revision !== undefined && (typeof revision !== 'number' || !Number.isSafeInteger(revision)))
+        throw new Error('Invalid history revision')
+      return engine.loadHistoryPage(requireString(worldId, 64), offset, revision)
+    },
     openPath: async (path) => {
       const requested = requireString(path)
       // Only SaveRelay's own folders and the save folders it shares.

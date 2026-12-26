@@ -67,6 +67,7 @@ export interface WorldRuntime {
   notified: Set<string>
   /** How many shared records were last ignored as untrusted or invalid. */
   rejectedCount: number
+  historyRevision: number
 }
 
 /** The sync transport’s estimate of a friend’s pending shared-folder bytes. */
@@ -125,6 +126,7 @@ export function createWorldRuntime(): WorldRuntime {
     overruled: null,
     notified: new Set(),
     rejectedCount: 0,
+    historyRevision: 0,
   }
 }
 

@@ -6,14 +6,14 @@
     versionStorage,
     me,
     online,
-    limit,
+    links,
     onrestore,
   }: {
     graph: Graph
     versionStorage: Record<string, VersionStorage>
     me: string
     online: (deviceId: string) => boolean
-    limit: number
+    links: GraphNode[]
     onrestore: (n: GraphNode) => void
   } = $props()
 
@@ -23,19 +23,25 @@
   const DOT = 11
   const CURVE = 12
 
-  const rows = $derived(graph.nodes.slice(0, limit))
+  const rows = $derived(graph.nodes)
   const height = $derived(rows.length * ROW)
   const continuationMask = (row: number | undefined): string | undefined =>
     row !== undefined && row >= rows.length ? `url(#${graphId}-continuation)` : undefined
-  const byId = $derived(new Map(graph.nodes.map((n) => [n.id, n])))
+  const byId = $derived(new Map([...links, ...rows].map((n) => [n.id, n])))
   /** A restore of the version right below it is already joined by the solid line; only a jump back further needs the dashed one. */
   const jumpsBack = (n: GraphNode): boolean =>
     !!n.restoredFrom && n.restoredFrom !== n.parentId && byId.has(n.restoredFrom)
   const hasRestore = $derived(rows.some(jumpsBack))
-  const restoreLane = $derived(graph.lanes)
-  const width = $derived(LANE * (graph.lanes + (hasRestore ? 1 : 0)) + 8)
+  const lanes = $derived(
+    [...new Set([0, ...rows.map((node) => node.lane), ...links.map((node) => node.lane)])].sort(
+      (a, b) => a - b,
+    ),
+  )
+  const lanePositions = $derived(new Map(lanes.map((lane, index) => [lane, index])))
+  const width = $derived(LANE * (lanes.length + (hasRestore ? 1 : 0)) + 8)
 
-  const x = (lane: number): number => 16 + lane * LANE
+  const laneX = (position: number): number => 16 + position * LANE
+  const x = (lane: number): number => laneX(lanePositions.get(lane)!)
   const y = (row: number): number => row * ROW + ROW / 2
 
   const name = (id: string): string => (id === me ? 'You' : (graph.names[id] ?? 'A friend'))
@@ -73,7 +79,7 @@
   function restoreEdge(n: GraphNode): string | null {
     if (!jumpsBack(n)) return null
     const s = byId.get(n.restoredFrom!)!
-    const rx = x(restoreLane)
+    const rx = laneX(lanes.length)
     // Stop short of the dot (and the Latest ring) so the arrowhead sits beside it.
     const [xs, ys, xn, yn] = [x(s.lane) + DOT, y(s.row), x(n.lane) + DOT + (n.latest ? 9 : 4), y(n.row)]
     return `M ${xs} ${ys} H ${rx - CURVE} Q ${rx} ${ys} ${rx} ${ys - CURVE} V ${yn + CURVE} Q ${rx} ${yn} ${rx - CURVE} ${yn} H ${xn}`
@@ -152,11 +158,13 @@
           </div>
           {#if n.here.length}<span class="muted small">On this save: {onThisSave(n)}</span>{/if}
         </div>
-        {#if storage.available}
+        {#if storage?.available}
           <div class="row version-actions">
             <span class="muted small">{bytes(storage.localBytes)} on this PC</span>
             {#if !n.latest}<button onclick={() => onrestore(n)}>Restore</button>{/if}
           </div>
+        {:else if storage && !n.latest}
+          <span class="muted small">Files unavailable on this PC</span>
         {/if}
       </li>
     {/each}
