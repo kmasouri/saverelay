@@ -85,7 +85,7 @@ export type SyncEvent = CaptureEvent | RestoreEvent | AppliedEvent | DecisionEve
 export type VersionEvent = CaptureEvent | RestoreEvent
 export type SignedEvent = SyncEvent & { sig: string }
 
-export function isVersion(e: SyncEvent): e is VersionEvent {
+export function isVersion<E extends SyncEvent>(e: E): e is E & VersionEvent {
   return e.kind === 'capture' || e.kind === 'restore'
 }
 

@@ -52,6 +52,18 @@ function applied(device: string, of: CaptureEvent): SyncEvent {
 const byId = (g: ReturnType<typeof buildGraph>) => Object.fromEntries(g.nodes.map((n) => [n.id, n]))
 
 describe('history graph', () => {
+  it('lays out twenty thousand competing versions with the newest first', () => {
+    const root = v('a', [], 'root', 1)
+    const versions = Array.from({ length: 20_000 }, (_, index) =>
+      v('b', [root.id], `fork-${index}`, index + 2),
+    )
+    const graph = buildGraph([root, ...versions])
+    expect(graph.nodes).toHaveLength(20_001)
+    expect(graph.nodes[0]).toMatchObject({ id: 'fork-19999', parentId: root.id, lane: 1 })
+    expect(graph.nodes.at(-2)).toMatchObject({ id: 'fork-0', parentId: root.id, lane: 20_000 })
+    expect(graph.nodes.at(-1)).toMatchObject({ id: root.id, main: true, lane: 0 })
+  })
+
   it('draws a straight line when nobody plays separately', () => {
     const a = v('a')
     const b = v('b', [a.id])

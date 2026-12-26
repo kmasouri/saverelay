@@ -3,8 +3,9 @@
 
 import { readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { filesToClear, type VersionStorage } from '../../core/graph'
+import { filesToClear, type Graph, type VersionStorage } from '../../core/graph'
 import type { ContentGroup } from '../../core/history'
+import type { SyncEvent } from '../../core/types'
 import type { WorldStore } from './store'
 
 /** How often each save's old versions and backups are cleared and its size recounted. */
@@ -30,9 +31,12 @@ export async function measureFolderSize(folder: string): Promise<number> {
  * Retirement is local: exclude the objects from Syncthing before unlinking them,
  * so cleanup never publishes a tombstone for bytes a later snapshot may reuse.
  */
+const retiredByHistory = new WeakMap<SyncEvent[], Set<string>>()
+
 export async function deleteFilesOfOldVersions(
   store: WorldStore,
   publicKeys: Map<string, string>,
+  getGraph: (events: SyncEvent[]) => Graph,
   prepare: (retired: Set<string>) => Promise<boolean>,
   remove = true,
 ): Promise<number | null> {
@@ -44,7 +48,11 @@ export async function deleteFilesOfOldVersions(
     await prepare(new Set())
     return null
   }
-  const retired = filesToClear(events)
+  let retired = retiredByHistory.get(events)
+  if (!retired) {
+    retired = filesToClear(events, getGraph(events))
+    retiredByHistory.set(events, retired)
+  }
   if (!(await prepare(retired)) || !remove) return 0
   let freed = 0
   for (const sha of retired) {
@@ -59,7 +67,7 @@ export async function deleteFilesOfOldVersions(
 
 export async function measureVersionStorage(
   store: WorldStore,
-  groups: ContentGroup[],
+  groups: Iterable<Pick<ContentGroup, 'contentId' | 'files'>>,
 ): Promise<Record<string, VersionStorage>> {
   const present = new Map<string, boolean>()
   const storage: Record<string, VersionStorage> = {}

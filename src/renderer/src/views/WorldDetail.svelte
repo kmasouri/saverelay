@@ -11,10 +11,9 @@
     waitingForLatestLine,
     when,
     type AppState,
-    type Graph,
     type GraphNode,
+    type HistoryPage,
     type Policy,
-    type VersionStorage,
     type World,
   } from '../lib/api'
   import HistoryGraph from '../lib/HistoryGraph.svelte'
@@ -24,33 +23,76 @@
   type Go = (r: { kind: 'overview' }) => void
   let { world, ui, act, go }: { world: World; ui: AppState; act: Act; go: Go } = $props()
 
-  let history = $state<{ graph: Graph; versionStorage: Record<string, VersionStorage> } | null>(null)
-  const graph = $derived(history?.graph ?? null)
-  let showAll = $state(false)
+  let history = $state.raw<HistoryPage | null>(null)
+  let historyLoading = $state(false)
+  let request = 0
+  let previousStorage = ''
   let editing = $state(false)
   let processes = $state('')
   let include = $state('')
   let exclude = $state('')
 
-  // Refresh history whenever the world's shared state moves.
+  // A new timeline invalidates offsets. Availability can also change while save bytes arrive.
   $effect(() => {
-    void [
-      world.acceptedContentId,
-      world.liveContentId,
-      world.status,
-      world.policy.keepVersions,
-      world.storage,
-    ]
-    let active = true
-    void act(() => call<NonNullable<typeof history>>('history', world.id)).then((h) => {
-      if (active && h) history = h
-    })
+    const worldId = world.id
+    void [world.historyRevision, world.status]
+    const storage = `${worldId}:${world.storage?.historyBytes ?? ''}`
+    void loadFirstPage(worldId, storage === previousStorage)
+    previousStorage = storage
     return () => {
-      active = false
+      request++
     }
   })
 
-  const shown = $derived(graph?.nodes.length ?? 0)
+  async function loadFirstPage(worldId: string, keepExpanded = false): Promise<void> {
+    const active = ++request
+    historyLoading = true
+    const page = await act(() => call<HistoryPage>('history', worldId))
+    if (active !== request) return
+    historyLoading = false
+    if (!page) return
+    const previous = history
+    if (keepExpanded && previous?.revision === page.revision) {
+      history = {
+        ...page,
+        graph: {
+          ...page.graph,
+          nodes: [...page.graph.nodes, ...previous.graph.nodes.slice(page.graph.nodes.length)],
+        },
+        links: previous.links,
+        versionStorage: { ...previous.versionStorage, ...page.versionStorage },
+      }
+    } else history = page
+  }
+
+  async function showOlder(): Promise<void> {
+    const previous = history
+    if (!previous || historyLoading) return
+    const active = ++request
+    const offset = previous.graph.nodes.length
+    historyLoading = true
+    const page = await act(() => call<HistoryPage>('history', world.id, offset, previous.revision))
+    if (active !== request) return
+    historyLoading = false
+    if (!page) return
+    if (page.offset === 0) {
+      history = page
+      return
+    }
+    const nodes = [...previous.graph.nodes, ...page.graph.nodes]
+    const visible = new Set(nodes.map((node) => node.id))
+    const links = new Map([...previous.links, ...page.links].map((node) => [node.id, node]))
+    for (const id of visible) links.delete(id)
+    history = {
+      ...page,
+      graph: { ...page.graph, nodes },
+      links: [...links.values()],
+      versionStorage: { ...previous.versionStorage, ...page.versionStorage },
+    }
+  }
+
+  const shown = $derived(history?.graph.nodes.length ?? 0)
+  const older = $derived((history?.total ?? 0) - shown)
 
   const gameName = $derived(ui.games.find((g) => g.id === world.gameId)?.name ?? 'Other game')
   const online = (id: string): boolean => !!ui.peers.find((p) => p.deviceId === id)?.connected
@@ -231,16 +273,23 @@
       versionStorage={history.versionStorage}
       me={ui.device.deviceId}
       {online}
-      limit={showAll ? shown : Math.min(10, shown)}
+      links={history.links}
       onrestore={restore}
     />
     <footer class="history-footer row wrap">
       <p class="muted small">Versions can share files. Total disk usage counts each stored file once.</p>
-      {#if shown > 10}
-        <button class="ghost more" aria-expanded={showAll} onclick={() => (showAll = !showAll)}
-          >{showAll ? 'Show fewer' : `Show older (${shown - 10})`}</button
-        >
-      {/if}
+      <div class="row wrap more">
+        {#if shown > 10}
+          <button class="ghost" disabled={historyLoading} onclick={() => loadFirstPage(world.id)}>
+            Show fewer
+          </button>
+        {/if}
+        {#if older > 0}
+          <button class="ghost" disabled={historyLoading} onclick={showOlder}>
+            Show {Math.min(older, 20)} more ({older} older)
+          </button>
+        {/if}
+      </div>
     </footer>
   {/if}
 </section>

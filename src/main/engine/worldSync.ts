@@ -66,6 +66,15 @@ const NEWEST_SPEED_WEIGHT = 0.3
 export const shortContentId = (contentId: string): string => contentId.slice(0, 12)
 
 export class WorldSyncer {
+  private readonly history = new WeakMap<
+    SyncEvent[],
+    {
+      resolution: Resolution
+      reportedContentIds: Map<string, string>
+      overruled: ReturnType<typeof overruledDecisions>
+    }
+  >()
+
   constructor(private readonly ctx: WorldSyncContext) {}
 
   /** One step of keeping a world in sync, run every tick. Problems are shown on the world, not thrown. */
@@ -119,7 +128,7 @@ export class WorldSyncer {
       }
 
       const publicKeys = this.ctx.buildPublicKeyMap()
-      let { events, resolution } = await this.readSharedHistory(world, session, publicKeys)
+      let { events, resolution, pendingArchive } = await this.readSharedHistory(world, session, publicKeys)
 
       if (isGameRunning(runningProcesses, world.processNames)) {
         this.showGameRunning(world, session, now)
@@ -141,8 +150,8 @@ export class WorldSyncer {
         if (!this.haveChangesSettled(session, scan.sig, now)) return
         const result = await this.captureLocalChanges(world, session, scan, events)
         if (result === 'files-still-changing') return
-        ;({ events } = await session.store.loadEvents(publicKeys))
-        resolution = this.updateResolution(session, events)
+        ;({ events, resolution, pendingArchive } = await this.readSharedHistory(world, session, publicKeys))
+        if (pendingArchive) return
       }
 
       // 2. Follow the version the group accepted.
@@ -181,10 +190,13 @@ export class WorldSyncer {
     world: WorldConfig,
     session: WorldSession,
     publicKeys: Map<string, string>,
-  ): Promise<{ events: SyncEvent[]; resolution: Resolution }> {
+  ): Promise<{ events: SyncEvent[]; resolution: Resolution; pendingArchive: boolean }> {
     const { runtime } = session
-    const { events, rejected } = await session.store.loadEvents(publicKeys)
-    await this.ctx.learnPeerNames(events)
+    const { events, rejected, archivedOnly, revision } = await session.store.loadEvents(publicKeys)
+    if (revision !== runtime.historyRevision) {
+      await this.ctx.learnPeerNames(events)
+      runtime.historyRevision = revision
+    }
     runtime.warnings = rejected.slice(0, MAX_WARNINGS_SHOWN)
     if (rejected.length !== runtime.rejectedCount) {
       runtime.rejectedCount = rejected.length
@@ -205,13 +217,28 @@ export class WorldSyncer {
         )
       }
     }
-    const resolution = this.updateResolution(session, events)
-    this.updateOverruledNotice(world, session, events)
-    return { events, resolution }
+    const { resolution, reportedContentIds } = this.summarizeHistory(events)
+    // Packed versions were already retired. A pack can arrive ahead of the
+    // newer loose records; an apparent head from it cannot be applied yet.
+    const pendingArchive =
+      resolution.state !== 'empty' &&
+      resolution.candidates.some((candidate) => candidate.versionIds.some((id) => archivedOnly.has(id)))
+    if (pendingArchive) {
+      runtime.pendingUpdate = true
+      runtime.resolution = null
+    } else {
+      runtime.resolution = resolution
+      runtime.reportedContentIds = reportedContentIds
+      runtime.pendingUpdate =
+        'accepted' in resolution && resolution.accepted.contentId !== session.state.liveContentId
+      this.updateOverruledNotice(world, session, events)
+    }
+    return { events, resolution, pendingArchive }
   }
 
-  private updateResolution({ state, runtime }: WorldSession, events: SyncEvent[]): Resolution {
-    const resolution = resolveAcceptedVersion(events)
+  private summarizeHistory(events: SyncEvent[]) {
+    const cached = this.history.get(events)
+    if (cached) return cached
     const reports = new Map<string, CaptureEvent | AppliedEvent>()
     for (const event of events) {
       // A restore records a choice. Applying the restore confirms that the files are in place.
@@ -219,12 +246,13 @@ export class WorldSyncer {
       const previous = reports.get(event.deviceId)
       if (!previous || compareEvents(previous, event) < 0) reports.set(event.deviceId, event)
     }
-    runtime.reportedContentIds = new Map(
-      Array.from(reports, ([deviceId, report]) => [deviceId, report.contentId]),
-    )
-    runtime.resolution = resolution
-    runtime.pendingUpdate = 'accepted' in resolution && resolution.accepted.contentId !== state.liveContentId
-    return resolution
+    const summary = {
+      resolution: resolveAcceptedVersion(events),
+      reportedContentIds: new Map(Array.from(reports, ([deviceId, report]) => [deviceId, report.contentId])),
+      overruled: overruledDecisions(events),
+    }
+    this.history.set(events, summary)
+    return summary
   }
 
   /** While the game runs, its saves are left alone; a friend's newer save waits until it closes. */
@@ -347,7 +375,7 @@ export class WorldSyncer {
   /** Tells this PC's user when their choice lost to a friend's made without knowing of it. */
   private updateOverruledNotice(world: WorldConfig, session: WorldSession, events: SyncEvent[]): void {
     const { state, runtime } = session
-    const myOverruledChoices = overruledDecisions(events).filter(
+    const myOverruledChoices = this.summarizeHistory(events).overruled.filter(
       (overruled) =>
         overruled.decision.deviceId === this.ctx.myDeviceId && overruled.decision.basis === 'user',
     )
@@ -578,6 +606,9 @@ function sumFileSizes(files: FileEntry[]): number {
 }
 
 /** Cloud sync can resurrect old autosaves removed by a restore without any new gameplay. */
+const historicalFingerprints = new WeakMap<SyncEvent[], Set<string>>()
+const fileFingerprint = (file: FileEntry): string => `${file.path}\0${file.size}\0${file.sha256}`
+
 function onlyOldFilesReturned(
   files: FileEntry[],
   liveContentId: string | null,
@@ -597,9 +628,11 @@ function onlyOldFilesReturned(
   const newestSave = snapshotModifiedAt(baseline.files)
   const additions = [...current.values()]
   if (additions.some((file) => file.mtimeMs >= newestSave)) return false
-  return additions.every((file) =>
-    versions.some((event) =>
-      event.files.some((known) => known.path === file.path && sameContent(known, file)),
-    ),
-  )
+  let known = historicalFingerprints.get(events)
+  if (!known) {
+    known = new Set<string>()
+    for (const event of versions) for (const file of event.files) known.add(fileFingerprint(file))
+    historicalFingerprints.set(events, known)
+  }
+  return additions.every((file) => known.has(fileFingerprint(file)))
 }

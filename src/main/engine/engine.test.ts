@@ -8,8 +8,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pino } from 'pino'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { encodeInvite, newIdentity } from '../../core/identity'
+import { capture, files } from '../../core/core.test-fixtures'
+import { encodeInvite, newIdentity, signEvent } from '../../core/identity'
+import { contentIdOf } from '../../core/manifest'
 import { Engine } from './engine'
+import { ARCHIVE_RECORDS } from './historyIndex'
+import { WorldStore } from './store'
 import { FOLDER_PREFIX, type Syncthing } from './syncthing'
 
 interface FakeFolder {
@@ -328,6 +332,83 @@ describe('three friends sharing one world', () => {
       'shared files are missing',
     )
     expect(world(devices.a).acceptedContentId).toBe(kept.contentId)
+  })
+
+  it('pages history, keeps links at the page boundary, and restarts a stale cursor', async () => {
+    const { engine, dataDir } = devices.a
+    const worldId = world(devices.a).id
+    const { identity } = engine.config
+    const store = new WorldStore(join(dataDir, 'staging', worldId), worldId)
+    let parent = (await engine.loadHistoryPage(worldId, 0)).graph.nodes[0].id
+    for (let i = 1; i <= 35; i++) {
+      const snapshot = files({ 'world.a7s': ['a', i + 1000] })
+      snapshot[0].size += i
+      const event = capture(identity.deviceId, snapshot, [parent], `page-${i}`)
+      await store.writeEvent(
+        signEvent({ ...event, worldId, contentId: contentIdOf(worldId, snapshot) }, identity),
+      )
+      parent = event.id
+    }
+
+    const first = await engine.loadHistoryPage(worldId, 0)
+    const second = await engine.loadHistoryPage(worldId, 10, first.revision)
+    const third = await engine.loadHistoryPage(worldId, 30, first.revision)
+    expect([
+      first.total,
+      first.graph.nodes.length,
+      second.graph.nodes.length,
+      third.graph.nodes.length,
+    ]).toEqual([36, 10, 20, 6])
+    expect(first.graph.nodes.at(-1)?.parentId).toBe(second.graph.nodes[0].id)
+    expect(first.links.map((node) => node.id)).toContain(second.graph.nodes[0].id)
+    expect(Object.keys(first.versionStorage)).toHaveLength(10)
+    expect(first.versionStorage[second.graph.nodes[0].contentId]).toBeUndefined()
+    expect(
+      [...first.graph.nodes, ...second.graph.nodes, ...third.graph.nodes].map((node) => node.row),
+    ).toEqual(Array.from({ length: 36 }, (_, index) => index))
+
+    await engine.setPolicy(worldId, 'latest-modified')
+    const stale = await engine.loadHistoryPage(worldId, 10, first.revision)
+    expect(stale.offset).toBe(0)
+    expect(stale.graph.nodes).toHaveLength(10)
+    expect(stale.revision).not.toBe(first.revision)
+  })
+
+  it('preserves the old basis of a friend who reconnects after history was packed', async () => {
+    const { engine, dataDir } = devices.a
+    const worldId = world(devices.a).id
+    const { identity } = engine.config
+    const store = new WorldStore(join(dataDir, 'staging', worldId), worldId)
+    const original = (await engine.loadHistoryPage(worldId, 0)).graph.nodes[0]
+    const currentFiles = (await engine.loadHistory(worldId)).groups[0].files
+    net.offline.add(stId('B'))
+    let parent = original.id
+    for (let i = 1; i <= ARCHIVE_RECORDS; i++) {
+      // Real saved bytes for the head; intermediate manifests carry the same files.
+      const snapshot = currentFiles.map((file) => ({ ...file, mtimeMs: file.mtimeMs + i }))
+      const event = capture(identity.deviceId, snapshot, [parent], `archive-${i}`)
+      await store.writeEvent(
+        signEvent({ ...event, worldId, at: clock + i, contentId: original.contentId }, identity),
+      )
+      parent = event.id
+    }
+    await engine.setKeepVersions(worldId, 1)
+    await rounds(3)
+    const authorPath = join(store.root, 'events', identity.deviceId)
+    expect((await readdir(authorPath)).some((name) => name.endsWith('.gz'))).toBe(true)
+
+    await writeSave(devices.b, 'world.a7s', 'offline-branch', 3_000)
+    await rounds(3)
+    net.offline.clear()
+    await rounds(6)
+    for (const d of Object.values(devices)) {
+      expect(world(d).status).toBe('conflict')
+      const { graph } = await d.engine.loadHistory(worldId)
+      expect(graph.nodes).toHaveLength(ARCHIVE_RECORDS + 2)
+      expect(
+        graph.nodes.find((node) => node.deviceId === devices.b.engine.config.identity.deviceId)?.parentId,
+      ).toBe(original.id)
+    }
   })
 
   it('keeps separately edited rules after sync and restart', async () => {
