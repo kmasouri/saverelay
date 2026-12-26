@@ -35,6 +35,7 @@ export class TransportPoller {
   lastSeenBySyncthingId: Record<string, number> = {}
   /** Worlds whose staging store changed locally since the transport last scanned it. */
   private worldsToRescan = new Set<string>()
+  private retiredObjects = new Map<string, string>()
 
   constructor(private readonly ctx: TransportPollerContext) {}
 
@@ -64,6 +65,20 @@ export class TransportPoller {
   /** Remembers that a world's shared history changed here, so the transport looks at it again. */
   markForRescan(worldId: string): void {
     this.worldsToRescan.add(worldId)
+  }
+
+  /** Update local retention even between cleanup passes, so reused objects become eligible to sync. */
+  async ignoreRetiredObjects(worldId: string, hashes: Set<string>): Promise<boolean> {
+    const syncthing = this.ctx.syncthing
+    if (!syncthing?.running) return false
+    const sorted = [...hashes].sort()
+    const key = sorted.join('\n')
+    if (this.retiredObjects.get(worldId) !== key) {
+      await syncthing.ignoreRetiredObjects(worldId, sorted)
+      // A failed ignore update or scan must be retried before any local deletion.
+      this.retiredObjects.set(worldId, key)
+    }
+    return true
   }
 
   /** Tells the transport this PC's name, its friends and the worlds it shares. Done once at start. */

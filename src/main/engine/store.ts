@@ -48,11 +48,11 @@ export class WorldStore {
     const want = `(?d)*${TMP_SUFFIX}\n`
     const have = await readFile(ignore, 'utf8').catch(() => null)
     if (have === null) await writeFile(ignore, want)
-    else if (have !== want) {
+    else if (!have.split(/\r?\n/).includes(want.trim())) {
       const fh = await open(ignore, 'r+')
       try {
         await fh.truncate(0)
-        await fh.write(want, 0)
+        await fh.write(want + have, 0)
       } finally {
         await fh.close()
       }

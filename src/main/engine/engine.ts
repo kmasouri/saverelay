@@ -309,19 +309,24 @@ export class Engine extends EventEmitter {
       const keepVersions = session.runtime.resolution?.policy.keepVersions ?? null
       const limitChanged = keepVersions !== session.lastKeepVersions
       const canRetry = session.historyCleanupBlocked && session.runtime.rejectedCount === 0
-      if (!limitChanged && !canRetry && now - session.lastHousekeepingAt < HOUSEKEEPING_INTERVAL_MS) continue
+      const due = limitChanged || canRetry || now - session.lastHousekeepingAt >= HOUSEKEEPING_INTERVAL_MS
       if (
         ['playing', 'pending-update'].includes(session.runtime.status) ||
         session.state.playing ||
         session.restoring
       )
         continue
-      session.lastHousekeepingAt = now
-      session.lastKeepVersions = keepVersions
       try {
-        const freedByVersions = await deleteFilesOfOldVersions(session.store, this.buildPublicKeyMap())
+        const freedByVersions = await deleteFilesOfOldVersions(
+          session.store,
+          this.buildPublicKeyMap(),
+          (retired) => this.transport.ignoreRetiredObjects(world.id, retired),
+          due,
+        )
         session.historyCleanupBlocked = freedByVersions === null
-        if (freedByVersions) this.transport.markForRescan(world.id)
+        if (!due) continue
+        session.lastHousekeepingAt = now
+        session.lastKeepVersions = keepVersions
         const freed = (freedByVersions ?? 0) + (await deleteOldBackups(this.folders.backupsFolder(world.id)))
         if (freed) {
           const freedMegabytes = (freed / 1024 ** 2).toFixed(1)

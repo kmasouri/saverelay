@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -10,6 +10,21 @@ afterEach(async () => {
 })
 
 describe('staging store', () => {
+  it('preserves local retention ignores when the store reopens', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'saverelay-store-'))
+    dirs.push(dir)
+    await new WorldStore(dir, 'w1').init()
+    const ignore = join(dir, '.stignore')
+    const contents =
+      (await readFile(ignore, 'utf8')) +
+      '// SaveRelay retired objects\n/objects/ab/abc\n// End SaveRelay retired objects\n'
+    await writeFile(ignore, contents)
+    await chmod(ignore, 0o444)
+    await new WorldStore(dir, 'w1').init()
+    expect(await readFile(ignore, 'utf8')).toBe(contents)
+    expect((await stat(ignore)).mode & 0o777).toBe(0o444)
+  })
+
   it("doesn't rewrite its ignore file on every start", async () => {
     const dir = await mkdtemp(join(tmpdir(), 'saverelay-store-'))
     dirs.push(dir)

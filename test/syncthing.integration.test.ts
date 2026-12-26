@@ -167,6 +167,57 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
       const histories = await Promise.all([a.engine.loadHistory(worldId), b.engine.loadHistory(worldId)])
       return histories.every((h) => h.graph.keepVersions === 1 && !h.versionStorage[olderId]?.available)
     })
+    // Bob retires a file while Alice keeps it. This used to publish a global
+    // deletion, despite Alice still holding the bytes (ignoreDelete is enabled).
+    await a.engine.stop()
+    await b.engine.setKeepVersions(worldId, 1)
+    await writeFile(join(b.saves, 'world.sav'), 'bob-progress-3')
+    await until('Bob to publish his next save', async () => {
+      const history = await b.engine.loadHistory(worldId)
+      return history.groups[0].contentId !== groups[0].contentId
+    })
+    // A rule change makes the cleanup pass due immediately.
+    await b.engine.setKeepVersions(worldId, 2)
+    await b.engine.tick()
+    await b.engine.setKeepVersions(worldId, 1)
+    await b.engine.tick()
+    const reused = groups[0].files[0]
+    const object = (name: string) =>
+      join(root, name, 'data', 'staging', worldId, 'objects', reused.sha256.slice(0, 2), reused.sha256)
+    await until('Bob to retire his previous save locally', async () => {
+      const history = await b.engine.loadHistory(worldId)
+      return !history.versionStorage[groups[0].contentId]?.available
+    })
+    await b.st.scan(worldId)
+    const guiPort = Number(await readFile(join(root, 'Bob', 'st', 'saverelay-gui-port'), 'utf8'))
+    const query = new URLSearchParams({
+      folder: `saverelay-${worldId}`,
+      file: `objects/${reused.sha256.slice(0, 2)}/${reused.sha256}`,
+    })
+    const response = await fetch(`http://127.0.0.1:${guiPort}/rest/db/file?${query}`, {
+      headers: { 'X-API-Key': 'key-Bob-0123456789' },
+    })
+    expect(response.ok).toBe(true)
+    const indexed = (await response.json()) as { global: { deleted: boolean }; local: { ignored: boolean } }
+    expect(indexed.global.deleted).toBe(false)
+    expect(indexed.local.ignored).toBe(true)
+    expect(await readFile(object('Alice'), 'utf8')).toBe('bob-progress-2')
+    // Let Alice accept the continuation, then reuse those old bytes in a new
+    // autosave. She must re-include the path before publishing the new snapshot.
+    await a.engine.start(1000)
+    await until(
+      'Alice to accept the continuation',
+      async () => (await readFile(join(a.saves, 'world.sav'), 'utf8')) === 'bob-progress-3',
+    )
+    await writeFile(join(a.saves, 'archive.sav'), 'bob-progress-2')
+    await writeFile(join(a.saves, 'world.sav'), 'alice-progress-4')
+    await until(
+      'Bob to receive the reused autosave without repair',
+      async () =>
+        (await readFile(join(b.saves, 'world.sav'), 'utf8')) === 'alice-progress-4' &&
+        (await readFile(join(b.saves, 'archive.sav'), 'utf8')) === 'bob-progress-2',
+    )
+
     await b.engine.setKeepVersions(worldId, 50)
     await until(
       'Alice to receive the larger limit',
@@ -175,7 +226,7 @@ describe.skipIf(!BIN)('real Syncthing transport', () => {
     for (const { engine, saves } of [a, b]) {
       const history = await engine.loadHistory(worldId)
       expect(history.versionStorage[olderId]).toMatchObject({ available: false, localBytes: 0 })
-      expect(await readFile(join(saves, 'world.sav'), 'utf8')).toBe('bob-progress-2')
+      expect(await readFile(join(saves, 'world.sav'), 'utf8')).toBe('alice-progress-4')
     }
   })
 

@@ -27,17 +27,27 @@ export async function measureFolderSize(folder: string): Promise<number> {
 /**
  * Deletes files used exclusively by versions past the group's limit.
  * Returns null when an unverified record prevents cleanup.
- * The store is shared, so the deletions reach every friend; every PC computes the same set.
+ * Retirement is local: exclude the objects from Syncthing before unlinking them,
+ * so cleanup never publishes a tombstone for bytes a later snapshot may reuse.
  */
 export async function deleteFilesOfOldVersions(
   store: WorldStore,
   publicKeys: Map<string, string>,
+  prepare: (retired: Set<string>) => Promise<boolean>,
+  remove = true,
 ): Promise<number | null> {
   const { events, rejected } = await store.loadEvents(publicKeys)
   // A record we can't verify might name files we'd otherwise think unused.
-  if (rejected.length) return null
+  if (rejected.length) {
+    // Previously retired objects may now be needed by a valid new snapshot.
+    // Pause exclusions as well as deletion, so that snapshot can still download.
+    await prepare(new Set())
+    return null
+  }
+  const retired = filesToClear(events)
+  if (!(await prepare(retired)) || !remove) return 0
   let freed = 0
-  for (const sha of filesToClear(events)) {
+  for (const sha of retired) {
     const path = store.objectPath(sha)
     const size = (await stat(path).catch(() => null))?.size
     if (size === undefined) continue
