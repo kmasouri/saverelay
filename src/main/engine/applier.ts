@@ -5,7 +5,7 @@ import { copyFile, mkdir, readFile, realpath, rename, rm, unlink, utimes } from 
 import { dirname, join, resolve, sep } from 'node:path'
 import { normalizeRelPath } from '../../core/paths'
 import type { FileEntry } from '../../core/types'
-import { TMP_SUFFIX, scanFolder } from './scanner'
+import { TMP_SUFFIX, hashFile, scanFolder } from './scanner'
 import type { WorldStore } from './store'
 import { writeJsonAtomic } from './store'
 
@@ -53,7 +53,7 @@ export async function applySnapshot(opts: {
   exclude: string[]
   backupDir: string
   journalPath: string
-}): Promise<void> {
+}): Promise<string> {
   const { root, files, store, include, exclude, backupDir, journalPath } = opts
 
   for (const f of files) {
@@ -80,7 +80,16 @@ export async function applySnapshot(opts: {
   for (const rel of previous) {
     if (!wanted.has(rel.toLowerCase())) await unlink(await safeTarget(root, rel))
   }
+  // The staged checks above cannot detect a bad copy or a change during the apply.
+  // Keep the journal and its backup until the actual destination files check out.
+  const scan = await scanFolder(root, include, exclude)
+  for (const file of files) {
+    const actual = await hashFile(await safeTarget(root, file.path))
+    if (actual.size !== file.size || actual.sha256 !== file.sha256)
+      throw new Error(`Applied save failed verification: ${file.path}`)
+  }
   await rm(journalPath, { force: true })
+  return scan.sig
 }
 
 /** Rolls back an apply that was interrupted (crash, power loss). Returns true if it did anything. */
@@ -92,14 +101,18 @@ export async function recoverJournal(
   let journal: Journal
   try {
     journal = JSON.parse(await readFile(journalPath, 'utf8'))
-  } catch {
-    return false
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw err
   }
   const current = await scanFolder(journal.root, include, exclude)
   for (const f of current.files) await unlink(join(journal.root, ...f.path.split('/')))
   for (const rel of journal.previous) {
     const target = await safeTarget(journal.root, rel)
-    await copyFile(join(journal.backupDir, ...rel.split('/')), target)
+    const original = join(journal.backupDir, ...rel.split('/'))
+    await copyFile(original, target)
+    if ((await hashFile(target)).sha256 !== (await hashFile(original)).sha256)
+      throw new Error(`Restored save failed verification: ${rel}`)
   }
   await rm(journalPath, { force: true })
   return true

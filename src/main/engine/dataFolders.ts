@@ -25,13 +25,13 @@ export class DataFolders {
     return join(this.root, 'journal', `${worldId}.json`)
   }
 
-  /** Copies of the live saves taken before a friend's save replaced them. */
+  /** Pre-join saves and temporary copies for rollback. */
   backupsFolder(worldId: string): string {
     return join(this.root, 'backups', worldId)
   }
 
-  /** A new backup folder, named so backups sort oldest first. */
-  newBackupFolder(worldId: string, reason: string, now: number): string {
+  /** A separate backup for each apply. */
+  newBackupFolder(worldId: string, reason: 'before-join' | 'rollback', now: number): string {
     const timestamp = new Date(now).toISOString().replace(/[:.]/g, '-')
     return join(this.backupsFolder(worldId), `${timestamp}-${reason}`)
   }

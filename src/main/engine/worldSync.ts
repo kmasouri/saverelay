@@ -4,7 +4,7 @@
 //   idle          -> resolve shared history with the group policy and apply the accepted
 //                    continuation (backed up + journaled) when its content is fully staged
 
-import { stat } from 'node:fs/promises'
+import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { snapshotModifiedAt } from '../../core/history'
 import { contentIdOf } from '../../core/manifest'
@@ -551,17 +551,22 @@ export class WorldSyncer {
   ): Promise<void> {
     const { state, runtime, store } = session
     setStatus(runtime, 'pending-update', 'Applying the latest shared save.')
-    await applySnapshot({
+    // A receiver's original saves may never have been published to shared history.
+    const joining = world.mode === 'receive' && !state.initialized
+    const backupDir = this.ctx.folders.newBackupFolder(
+      world.id,
+      joining ? 'before-join' : 'rollback',
+      this.ctx.now(),
+    )
+    state.liveSig = await applySnapshot({
       root: world.localPath,
       files: accepted.files,
       store,
       include: world.include,
       exclude: world.exclude,
-      backupDir: this.ctx.folders.newBackupFolder(world.id, 'before-update', this.ctx.now()),
+      backupDir,
       journalPath: this.ctx.folders.journalFile(world.id),
     })
-    const scan = await scanFolder(world.localPath, world.include, world.exclude)
-    state.liveSig = scan.sig
     state.liveContentId = accepted.contentId
     state.basis = accepted.versionIds
     state.initialized = true
@@ -572,6 +577,15 @@ export class WorldSyncer {
       contentId: accepted.contentId,
       versionIds: accepted.versionIds,
     })
+    if (!joining) {
+      // The journal is gone. A locked file can wait for the next cleanup pass.
+      await rm(backupDir, { recursive: true, force: true }).catch((err) => {
+        forWorld(this.ctx.log, world).warn(
+          { event: 'world.backup_cleanup.failed', err },
+          `world ${world.name}: will retry removing the temporary backup`,
+        )
+      })
+    }
     forWorld(this.ctx.log, world).info(
       {
         event: 'world.applied',

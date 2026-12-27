@@ -37,7 +37,7 @@ import { findSaves, type FoundSave } from './discovery'
 import {
   HOUSEKEEPING_INTERVAL_MS,
   deleteFilesOfOldVersions,
-  deleteOldBackups,
+  deleteUnusedBackups,
   measureFolderSize,
   measureVersionStorage,
 } from './housekeeping'
@@ -337,9 +337,10 @@ export class Engine extends EventEmitter {
       )
         continue
       try {
+        const keys = this.buildPublicKeyMap()
         const freedByVersions = await deleteFilesOfOldVersions(
           session.store,
-          this.buildPublicKeyMap(),
+          keys,
           (events) => this.historyGraph(events).graph,
           (retired) => this.transport.ignoreRetiredObjects(world.id, retired),
           due,
@@ -348,7 +349,11 @@ export class Engine extends EventEmitter {
         if (!due) continue
         session.lastHousekeepingAt = now
         session.lastKeepVersions = keepVersions
-        const freed = (freedByVersions ?? 0) + (await deleteOldBackups(this.folders.backupsFolder(world.id)))
+        const freedByBackups =
+          session.runtime.status === 'error'
+            ? 0
+            : await deleteUnusedBackups(this.folders, session.store, keys)
+        const freed = (freedByVersions ?? 0) + freedByBackups
         if (freedByVersions !== null && this.deps.syncthing?.running)
           await this.compactHistory(world, session)
         if (freed) {
