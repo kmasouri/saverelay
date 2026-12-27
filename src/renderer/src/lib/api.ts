@@ -191,6 +191,12 @@ export function bytes(n: number): string {
   return `${(n / 1024 ** 3).toFixed(2)} GB`
 }
 
+export function storageLine({ historyBytes, backupBytes }: NonNullable<World['storage']>): string {
+  const total = `${bytes(historyBytes + backupBytes)} used locally by this save`
+  if (!backupBytes) return total
+  return `${total} · ${bytes(historyBytes)} shared save data · ${bytes(backupBytes)} local backups`
+}
+
 export const splitList = (s: string): string[] =>
   s
     .split(/[,\n]/)
