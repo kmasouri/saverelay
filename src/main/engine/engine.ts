@@ -215,7 +215,7 @@ export class Engine extends EventEmitter {
 
   // ---- worlds and their saved state ------------------------------------------
 
-  /** Opens a world's store and loads what this PC remembers about it. */
+  /** Open the session before exposing a new world in appConfig. A sync tick can run at any await. */
   private async openWorldSession(world: WorldConfig): Promise<void> {
     const store = new WorldStore(this.folders.stagingFolder(world.id), world.id)
     await store.init()
@@ -585,8 +585,8 @@ export class Engine extends EventEmitter {
       createdBy: this.appConfig.deviceName,
       createdAt: this.now(),
     })
-    this.appConfig.worlds.push(world)
     await this.openWorldSession(world)
+    this.appConfig.worlds.push(world)
     await this.persistConfig()
     await this.transport.shareWorldFolder(world)
     forWorld(this.deps.log, world).info(
@@ -606,8 +606,8 @@ export class Engine extends EventEmitter {
     const id = folderId.slice(FOLDER_PREFIX.length)
     const sharedWith = [...new Set([...offer.offeredBy, ...clean.sharedWith])]
     const world: WorldConfig = { id, ...clean, sharedWith, localPath, addedAt: this.now() }
-    this.appConfig.worlds.push(world)
     await this.openWorldSession(world)
+    this.appConfig.worlds.push(world)
     await this.persistConfig()
     await this.transport.shareWorldFolder(world)
     this.transport.folderOffers = this.transport.folderOffers.filter(

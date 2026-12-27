@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pino } from 'pino'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { capture, files } from '../../core/core.test-fixtures'
 import { encodeInvite, newIdentity, signEvent } from '../../core/identity'
 import { contentIdOf } from '../../core/manifest'
@@ -436,6 +436,30 @@ describe('three friends sharing one world', () => {
     devices.a = await makeDevice('Alice', 'A')
     await devices.a.engine.tick()
     expect(world(devices.a).policy).toMatchObject({ policy: 'ask', keepVersions: 10 })
+  })
+
+  it('can tick while a joining device is opening the world store', async () => {
+    const { b } = devices
+    const config = b.engine.config.worlds[0]
+    await b.engine.removeWorld(config.id)
+    await b.engine.tick()
+    const offer = b.engine.buildSnapshot().invitations[0]
+    const init = WorldStore.prototype.init
+    const opening = vi.spyOn(WorldStore.prototype, 'init').mockImplementationOnce(async function (
+      this: WorldStore,
+      meta,
+    ) {
+      await b.engine.tick()
+      await init.call(this, meta)
+    })
+    try {
+      await b.engine.joinWorld(offer.folderId, config)
+      expect(opening).toHaveBeenCalled()
+      await rounds()
+      expect(world(b).status).toBe('up-to-date')
+    } finally {
+      opening.mockRestore()
+    }
   })
 
   it('joining devices receive the shared world; their old local saves are backed up', async () => {
