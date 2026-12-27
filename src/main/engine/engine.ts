@@ -37,7 +37,7 @@ import { findSaves, type FoundSave } from './discovery'
 import {
   HOUSEKEEPING_INTERVAL_MS,
   deleteFilesOfOldVersions,
-  deleteOldBackups,
+  deleteUnusedBackups,
   measureFolderSize,
   measureVersionStorage,
 } from './housekeeping'
@@ -215,7 +215,7 @@ export class Engine extends EventEmitter {
 
   // ---- worlds and their saved state ------------------------------------------
 
-  /** Opens a world's store and loads what this PC remembers about it. */
+  /** Open the session before exposing a new world in appConfig. A sync tick can run at any await. */
   private async openWorldSession(world: WorldConfig): Promise<void> {
     const store = new WorldStore(this.folders.stagingFolder(world.id), world.id)
     await store.init()
@@ -337,9 +337,10 @@ export class Engine extends EventEmitter {
       )
         continue
       try {
+        const keys = this.buildPublicKeyMap()
         const freedByVersions = await deleteFilesOfOldVersions(
           session.store,
-          this.buildPublicKeyMap(),
+          keys,
           (events) => this.historyGraph(events).graph,
           (retired) => this.transport.ignoreRetiredObjects(world.id, retired),
           due,
@@ -348,7 +349,11 @@ export class Engine extends EventEmitter {
         if (!due) continue
         session.lastHousekeepingAt = now
         session.lastKeepVersions = keepVersions
-        const freed = (freedByVersions ?? 0) + (await deleteOldBackups(this.folders.backupsFolder(world.id)))
+        const freedByBackups =
+          session.runtime.status === 'error'
+            ? 0
+            : await deleteUnusedBackups(this.folders, session.store, keys)
+        const freed = (freedByVersions ?? 0) + freedByBackups
         if (freedByVersions !== null && this.deps.syncthing?.running)
           await this.compactHistory(world, session)
         if (freed) {
@@ -580,8 +585,8 @@ export class Engine extends EventEmitter {
       createdBy: this.appConfig.deviceName,
       createdAt: this.now(),
     })
-    this.appConfig.worlds.push(world)
     await this.openWorldSession(world)
+    this.appConfig.worlds.push(world)
     await this.persistConfig()
     await this.transport.shareWorldFolder(world)
     forWorld(this.deps.log, world).info(
@@ -601,8 +606,8 @@ export class Engine extends EventEmitter {
     const id = folderId.slice(FOLDER_PREFIX.length)
     const sharedWith = [...new Set([...offer.offeredBy, ...clean.sharedWith])]
     const world: WorldConfig = { id, ...clean, sharedWith, localPath, addedAt: this.now() }
-    this.appConfig.worlds.push(world)
     await this.openWorldSession(world)
+    this.appConfig.worlds.push(world)
     await this.persistConfig()
     await this.transport.shareWorldFolder(world)
     this.transport.folderOffers = this.transport.folderOffers.filter(

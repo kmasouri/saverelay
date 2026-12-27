@@ -7,11 +7,12 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pino } from 'pino'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { capture, files } from '../../core/core.test-fixtures'
 import { encodeInvite, newIdentity, signEvent } from '../../core/identity'
 import { contentIdOf } from '../../core/manifest'
 import { Engine } from './engine'
+import { HOUSEKEEPING_INTERVAL_MS } from './housekeeping'
 import { ARCHIVE_RECORDS } from './historyIndex'
 import { WorldStore } from './store'
 import { FOLDER_PREFIX, type Syncthing } from './syncthing'
@@ -437,17 +438,84 @@ describe('three friends sharing one world', () => {
     expect(world(devices.a).policy).toMatchObject({ policy: 'ask', keepVersions: 10 })
   })
 
+  it('can tick while a joining device is opening the world store', async () => {
+    const { b } = devices
+    const config = b.engine.config.worlds[0]
+    await b.engine.removeWorld(config.id)
+    await b.engine.tick()
+    const offer = b.engine.buildSnapshot().invitations[0]
+    const init = WorldStore.prototype.init
+    const opening = vi.spyOn(WorldStore.prototype, 'init').mockImplementationOnce(async function (
+      this: WorldStore,
+      meta,
+    ) {
+      await b.engine.tick()
+      await init.call(this, meta)
+    })
+    try {
+      await b.engine.joinWorld(offer.folderId, config)
+      expect(opening).toHaveBeenCalled()
+      await rounds()
+      expect(world(b).status).toBe('up-to-date')
+    } finally {
+      opening.mockRestore()
+    }
+  })
+
   it('joining devices receive the shared world; their old local saves are backed up', async () => {
     expect(await readSave(devices.b)).toBe('v0')
     expect(await readSave(devices.c)).toBe('v0')
     for (const d of Object.values(devices)) expect(world(d).status).toBe('up-to-date')
     const backups = await readdir(join(devices.b.dataDir, 'backups', world(devices.b).id))
-    expect(backups.length).toBeGreaterThan(0)
+    expect(backups).toEqual([expect.stringMatching(/-before-join$/)])
     const backed = await readFile(
       join(devices.b.dataDir, 'backups', world(devices.b).id, backups[0], 'world.a7s'),
       'utf8',
     )
     expect(backed).toBe('bob-old-unrelated')
+  })
+
+  it('removes routine backups immediately while preserving the original pre-join saves', async () => {
+    const { a, b, c } = devices
+    const backups = (d: Device) => join(d.dataDir, 'backups', world(d).id)
+    const original = await readdir(backups(b))
+    await writeSave(a, 'world.a7s', 'next', 2000)
+    await rounds()
+    expect(await readSave(b)).toBe('next')
+    expect(await readSave(c)).toBe('next')
+    expect(await readdir(backups(b))).toEqual(original)
+    expect(await readdir(backups(c))).toEqual([])
+    clock += HOUSEKEEPING_INTERVAL_MS
+    await rounds(1)
+    expect(await readFile(join(backups(b), original[0], 'world.a7s'), 'utf8')).toBe('bob-old-unrelated')
+    expect(world(c).storage!.backupBytes).toBe(0)
+  })
+
+  it('only clears legacy backups with an exact, locally verified copy in history', async () => {
+    const { a } = devices
+    const root = join(a.dataDir, 'backups', world(a).id)
+    const create = async (name: string, contents: string) => {
+      const folder = join(root, name)
+      await mkdir(folder, { recursive: true })
+      await writeFile(join(folder, 'world.a7s'), contents)
+      return folder
+    }
+    const duplicate = await create('2026-12-01T00-00-00-000Z-before-update', 'v0')
+    const unique = await create('2026-12-02T00-00-00-000Z-before-update', 'unshared')
+    const unrelated = await create('manual', 'v0')
+    clock += HOUSEKEEPING_INTERVAL_MS
+    await rounds(1)
+    expect(existsSync(duplicate)).toBe(false)
+    expect(await readFile(join(unique + '-preserved', 'world.a7s'), 'utf8')).toBe('unshared')
+    expect(existsSync(unrelated)).toBe(true)
+    expect(world(a).storage!.backupBytes).toBe(10)
+
+    const damaged = await create('2026-12-03T00-00-00-000Z-before-update', 'v0')
+    const hash = createHash('sha256').update('v0').digest('hex')
+    await writeFile(join(a.dataDir, 'staging', world(a).id, 'objects', hash.slice(0, 2), hash), 'xx')
+    clock += HOUSEKEEPING_INTERVAL_MS
+    await rounds(1)
+    expect(await readFile(join(damaged + '-preserved', 'world.a7s'), 'utf8')).toBe('v0')
   })
 
   it('handoff: one player continues, the others receive it automatically', async () => {
@@ -620,7 +688,7 @@ describe('three friends sharing one world', () => {
       expect(await readSave(d)).toBe('cara-branch')
       expect(world(d).status).toBe('up-to-date')
     }
-    // Bob's branch survives in history and in his backups.
+    // Bob's branch survives in shared history.
     const { groups } = await devices.b.engine.loadHistory(world(devices.b).id)
     expect(groups.some((g) => g.contributions.some((c) => c.deviceName === 'Bob'))).toBe(true)
   })
