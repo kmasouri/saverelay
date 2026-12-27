@@ -213,7 +213,7 @@
 {/if}
 
 {#if world.overruled}
-  {@const o = world.overruled}
+  {const o = $derived(world.overruled)}
   <section class="card alert row spread">
     <div class="stack tight">
       <h2>{o.byName} picked a different save at about the same time as you</h2>
@@ -244,8 +244,9 @@
             class="primary"
             onclick={() =>
               act(() => call('chooseCandidate', world.id, c.contentId), 'Choice shared with everyone')}
-            >Continue from this one</button
           >
+            Continue from this one
+          </button>
         </div>
       {/each}
     </div>
@@ -366,13 +367,13 @@
           onchange={(e) => toggleShare(p.deviceId, e.currentTarget.checked)}
         />
         <span class="grow">{p.name}</span>
-        <span class="small muted row presence"
-          ><i class="dot" class:on={p.connected}></i>{p.connected
+        <span class="small muted row presence">
+          <i class={['dot', { on: p.connected }]}></i>{p.connected
             ? 'online'
             : p.lastSeenAt
               ? `last online ${when(p.lastSeenAt)}`
-              : 'offline'}</span
-        >
+              : 'offline'}
+        </span>
       </label>
     {/each}
   </div>
@@ -391,8 +392,10 @@
     <div class="row">
       <button class="primary" onclick={saveEdit}>Save</button><button
         class="ghost"
-        onclick={() => (editing = false)}>Cancel</button
+        onclick={() => (editing = false)}
       >
+        Cancel
+      </button>
     </div>
   {:else}
     <div class="small muted">

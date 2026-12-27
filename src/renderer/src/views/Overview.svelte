@@ -137,41 +137,41 @@
 {/if}
 
 {#each groups as g, i (g.gameId)}
-  {@const open = isOpen(g, i)}
+  {const open = $derived(isOpen(g, i))}
   <section class="group" animate:move>
     <button class="group-head" aria-expanded={open} onclick={() => (toggled[g.gameId] = !open)}>
-      <span class="chev" class:open aria-hidden="true">›</span>
+      <span class={['chev', { open }]} aria-hidden="true">›</span>
       <span class="row grow">
         <strong>{g.gameName}</strong>
         {#if ui.runningGameIds.includes(g.gameId)}
           <StatusBadge status="playing" />
         {/if}
       </span>
-      <span class="faint small"
-        >{g.rows.length}
-        {g.rows.length === 1 ? 'save' : 'saves'}{g.shared ? ` · ${g.shared} shared` : ''}</span
-      >
+      <span class="faint small">
+        {g.rows.length}
+        {g.rows.length === 1 ? 'save' : 'saves'}{g.shared ? ` · ${g.shared} shared` : ''}
+      </span>
     </button>
     {#if open}
       <div transition:slideY>
         {#each g.rows as r (r.key)}
           <div class="save row" animate:move transition:slideY>
             {#if r.world}
-              {@const w = r.world}
+              {const w = $derived(r.world)}
               <button class="open grow" title={w.localPath} onclick={() => go({ kind: 'world', id: w.id })}>
                 <strong class="ellipsis">{r.name}</strong>
-                <span class="muted small"
-                  >{w.friendsWaitingForLatest.length
+                <span class="muted small">
+                  {w.friendsWaitingForLatest.length
                     ? `${waitingForLatestLine(w.friendsWaitingForLatest)} · keep SaveRelay open`
                     : w.download
                       ? downloadLine(w.download)
                       : w.detail ||
-                        `Last played ${when(r.lastPlayedAt)} · with ${w.sharedWith.length} friend${w.sharedWith.length === 1 ? '' : 's'}`}</span
-                >
+                        `Last played ${when(r.lastPlayedAt)} · with ${w.sharedWith.length} friend${w.sharedWith.length === 1 ? '' : 's'}`}
+                </span>
                 {#if w.storage}
-                  <span class="muted small"
-                    >{bytes(w.storage.historyBytes + w.storage.backupBytes)} used by SaveRelay</span
-                  >
+                  <span class="muted small">
+                    {bytes(w.storage.historyBytes + w.storage.backupBytes)} used by SaveRelay
+                  </span>
                 {/if}
               </button>
               {#if w.status !== 'playing'}
@@ -182,9 +182,12 @@
                 <strong class="ellipsis">{r.name}</strong>
                 <span class="muted small">Last played {when(r.lastPlayedAt)} · Only on this PC</span>
               </div>
-              <button class="primary" onclick={() => (sharing = { path: r.found!.path, discovered: r.found })}
-                >Share</button
+              <button
+                class="primary"
+                onclick={() => (sharing = { path: r.found!.path, discovered: r.found })}
               >
+                Share
+              </button>
             {/if}
           </div>
         {/each}

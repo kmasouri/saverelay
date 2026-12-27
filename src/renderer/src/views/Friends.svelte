@@ -49,8 +49,10 @@
     <input class="grow" bind:value={name} maxlength="64" aria-label="Your name" />
     <button
       disabled={!name.trim() || name.trim() === ui.device.name}
-      onclick={() => act(() => call('setDeviceName', name), 'Name saved')}>Save</button
+      onclick={() => act(() => call('setDeviceName', name), 'Name saved')}
     >
+      Save
+    </button>
   </div>
   <p class="faint small">
     Your friends see this name. If you change it, they’ll see the new one when you play next.
@@ -95,11 +97,12 @@
             class="primary"
             onclick={() =>
               act(() => call<string>('acceptFriendRequest', r.syncthingId), `${r.name} is now your friend`)}
-            >Accept</button
           >
-          <button class="ghost" onclick={() => act(() => call('ignoreFriendRequest', r.syncthingId))}
-            >Ignore</button
-          >
+            Accept
+          </button>
+          <button class="ghost" onclick={() => act(() => call('ignoreFriendRequest', r.syncthingId))}>
+            Ignore
+          </button>
         </div>
       </div>
     {/each}
@@ -132,9 +135,9 @@
       <div class="row">
         <span class="badge {p.connected ? 'ok' : ''}">{p.connected ? 'online' : 'offline'}</span>
         <strong>{p.name}</strong>
-        {#if !p.connected}<span class="faint small"
-            >{p.lastSeenAt ? `last online ${when(p.lastSeenAt)}` : 'not connected yet'}</span
-          >{/if}
+        {#if !p.connected}<span class="faint small">
+            {p.lastSeenAt ? `last online ${when(p.lastSeenAt)}` : 'not connected yet'}
+          </span>{/if}
       </div>
       <button class="ghost danger" onclick={() => remove(p.deviceId, p.name)}>Unfriend</button>
     </div>

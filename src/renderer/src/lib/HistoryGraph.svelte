@@ -116,18 +116,17 @@
       </marker>
     </defs>
     {#each rows as n (n.id)}
-      {@const parent = n.parentId ? byId.get(n.parentId) : undefined}
+      {const parent = $derived(n.parentId ? byId.get(n.parentId) : undefined)}
       {#if parent}
         <path
           d={edge(n, parent)}
-          class="line"
-          class:main={n.main && parent.main}
+          class={['line', { main: n.main && parent.main }]}
           mask={continuationMask(parent.row)}
         />
       {/if}
     {/each}
     {#each rows as n (n.id)}
-      {@const d = restoreEdge(n)}
+      {const d = $derived(restoreEdge(n))}
       {#if d}
         <path
           {d}
@@ -138,7 +137,7 @@
       {/if}
     {/each}
     {#each rows as n (n.id)}
-      <g class="dot" class:main={n.main} class:latest={n.latest}>
+      <g class={['dot', { main: n.main, latest: n.latest }]}>
         {#if n.latest}<circle cx={x(n.lane)} cy={y(n.row)} r={DOT + 4} class="ring" />{/if}
         <circle cx={x(n.lane)} cy={y(n.row)} r={DOT} />
         <text x={x(n.lane)} y={y(n.row)} dy="0.35em">{initial(n.deviceId)}</text>
@@ -148,11 +147,11 @@
 
   <ol>
     {#each rows as n (n.id)}
-      {@const storage = versionStorage[n.contentId]}
+      {const storage = $derived(versionStorage[n.contentId])}
       <li>
         <div class="stack tight grow">
           <div class="row wrap tight-row">
-            <strong class:faint-text={!n.main}>{label(n)}</strong>
+            <strong class={{ 'faint-text': !n.main }}>{label(n)}</strong>
             <span class="muted small">{when(n.savedAt)}</span>
             {#if n.latest}<span class="latest">Latest</span>{/if}
           </div>
