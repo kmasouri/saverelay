@@ -48,11 +48,11 @@ describe('crash recovery', () => {
       }),
     ).rejects.toThrow('Applied save failed verification')
     expect(await readFile(join(live, 'a.a7s'), 'utf8')).toBe('corrupt')
-    expect(await deleteUnusedBackups(folders, store, new Map())).toBe(0)
+    expect(await deleteUnusedBackups(folders, store.worldId)).toBe(0)
     expect(await readFile(join(backupDir, 'a.a7s'), 'utf8')).toBe('previous')
     expect(await recoverJournal(journalPath, ['*.a7s'], [])).toBe(true)
     expect(await readFile(join(live, 'a.a7s'), 'utf8')).toBe('previous')
-    expect(await deleteUnusedBackups(folders, store, new Map())).toBe(8)
+    expect(await deleteUnusedBackups(folders, store.worldId)).toBe(8)
     expect(existsSync(backupDir)).toBe(false)
     store.close()
   })

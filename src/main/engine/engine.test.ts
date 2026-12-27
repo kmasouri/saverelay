@@ -491,31 +491,26 @@ describe('three friends sharing one world', () => {
     expect(world(c).storage!.backupBytes).toBe(0)
   })
 
-  it('only clears legacy backups with an exact, locally verified copy in history', async () => {
+  it('clears all sync backups even when their files are absent from shared history', async () => {
     const { a } = devices
     const root = join(a.dataDir, 'backups', world(a).id)
-    const create = async (name: string, contents: string) => {
-      const folder = join(root, name)
-      await mkdir(folder, { recursive: true })
-      await writeFile(join(folder, 'world.a7s'), contents)
-      return folder
+    for (const name of [
+      '2026-12-24T06-17-18-862Z-before-update-preserved',
+      '2026-12-24T15-46-39-417Z-before-update-preserved',
+      '2026-12-25T04-09-50-303Z-before-update-preserved',
+      '2026-12-26T00-00-00-000Z-before-update',
+      '2026-12-27T00-00-00-000Z-rollback',
+    ]) {
+      const dir = join(root, name, 'nested')
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, 'world.a7s'), 'unshared')
     }
-    const duplicate = await create('2026-12-01T00-00-00-000Z-before-update', 'v0')
-    const unique = await create('2026-12-02T00-00-00-000Z-before-update', 'unshared')
-    const unrelated = await create('manual', 'v0')
+    await mkdir(join(root, 'manual'))
     clock += HOUSEKEEPING_INTERVAL_MS
     await rounds(1)
-    expect(existsSync(duplicate)).toBe(false)
-    expect(await readFile(join(unique + '-preserved', 'world.a7s'), 'utf8')).toBe('unshared')
-    expect(existsSync(unrelated)).toBe(true)
-    expect(world(a).storage!.backupBytes).toBe(10)
-
-    const damaged = await create('2026-12-03T00-00-00-000Z-before-update', 'v0')
-    const hash = createHash('sha256').update('v0').digest('hex')
-    await writeFile(join(a.dataDir, 'staging', world(a).id, 'objects', hash.slice(0, 2), hash), 'xx')
-    clock += HOUSEKEEPING_INTERVAL_MS
-    await rounds(1)
-    expect(await readFile(join(damaged + '-preserved', 'world.a7s'), 'utf8')).toBe('v0')
+    expect(await readdir(root)).toEqual(['manual'])
+    expect(world(a).storage!.backupBytes).toBe(0)
+    expect(await readSave(a)).toBe('v0')
   })
 
   it('handoff: one player continues, the others receive it automatically', async () => {

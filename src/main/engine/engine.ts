@@ -337,10 +337,9 @@ export class Engine extends EventEmitter {
       )
         continue
       try {
-        const keys = this.buildPublicKeyMap()
         const freedByVersions = await deleteFilesOfOldVersions(
           session.store,
-          keys,
+          this.buildPublicKeyMap(),
           (events) => this.historyGraph(events).graph,
           (retired) => this.transport.ignoreRetiredObjects(world.id, retired),
           due,
@@ -350,9 +349,7 @@ export class Engine extends EventEmitter {
         session.lastHousekeepingAt = now
         session.lastKeepVersions = keepVersions
         const freedByBackups =
-          session.runtime.status === 'error'
-            ? 0
-            : await deleteUnusedBackups(this.folders, session.store, keys)
+          session.runtime.status === 'error' ? 0 : await deleteUnusedBackups(this.folders, world.id)
         const freed = (freedByVersions ?? 0) + freedByBackups
         if (freedByVersions !== null && this.deps.syncthing?.running)
           await this.compactHistory(world, session)

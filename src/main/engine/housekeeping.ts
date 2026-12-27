@@ -1,14 +1,12 @@
 // Clearing out what a world no longer needs: files of versions past the group's
-// limit, and redundant local backups.
+// limit, and temporary sync backups.
 
-import { lstat, readdir, rename, rm, stat } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { lstat, readdir, rm, stat } from 'node:fs/promises'
+import { join } from 'node:path'
 import { filesToClear, type Graph, type VersionStorage } from '../../core/graph'
 import type { ContentGroup } from '../../core/history'
-import { contentIdOf } from '../../core/manifest'
-import { isVersion, type SyncEvent } from '../../core/types'
+import type { SyncEvent } from '../../core/types'
 import type { DataFolders } from './dataFolders'
-import { hashFile } from './scanner'
 import type { WorldStore } from './store'
 
 /** How often each save's old versions and backups are cleared and its size recounted. */
@@ -85,59 +83,25 @@ export async function measureVersionStorage(
   return storage
 }
 
-// Older releases used the same name for ordinary updates and a receiver's pre-join saves.
-// Only discard an old copy if the exact snapshot is still recoverable from local history.
-async function duplicatedInHistory(
-  dir: string,
-  store: WorldStore,
-  keys: Map<string, string>,
-): Promise<boolean> {
-  const files = []
-  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory()) continue
-    if (!entry.isFile()) return false
-    const path = join(entry.parentPath, entry.name)
-    files.push({ path: relative(dir, path).split(sep).join('/'), ...(await hashFile(path)) })
-  }
-  const id = contentIdOf(store.worldId, files)
-  const { events } = await store.loadEvents(keys)
-  if (!events.some((event) => isVersion(event) && event.contentId === id)) return false
-  for (const file of files) {
-    if (!(await store.verifyObject(file.sha256, file.size))) return false
-  }
-  return true
-}
+const SYNC_BACKUP = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-(rollback|before-update(-preserved)?)$/
 
-/** Retry interrupted cleanup and migrate old backups. A pending rollback always takes priority. */
-export async function deleteUnusedBackups(
-  folders: DataFolders,
-  store: WorldStore,
-  keys: Map<string, string>,
-): Promise<number> {
+/** Remove sync backups once there is no pending rollback. */
+export async function deleteUnusedBackups(folders: DataFolders, worldId: string): Promise<number> {
   try {
-    await lstat(folders.journalFile(store.worldId))
+    await lstat(folders.journalFile(worldId))
     return 0
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
   }
-  const root = folders.backupsFolder(store.worldId)
+  const root = folders.backupsFolder(worldId)
   const entries = await readdir(root, { withFileTypes: true }).catch((err) => {
     if (err.code === 'ENOENT') return []
     throw err
   })
   let freed = 0
   for (const entry of entries) {
-    if (
-      !entry.isDirectory() ||
-      !/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-(rollback|before-update)$/.test(entry.name)
-    )
-      continue
+    if (!entry.isDirectory() || !SYNC_BACKUP.test(entry.name)) continue
     const dir = join(root, entry.name)
-    if (entry.name.endsWith('-before-update') && !(await duplicatedInHistory(dir, store, keys))) {
-      // Keep unique saves without rehashing gigabytes at each housekeeping interval.
-      await rename(dir, dir + '-preserved')
-      continue
-    }
     const size = await measureFolderSize(dir)
     await rm(dir, { recursive: true, force: true })
     freed += size
