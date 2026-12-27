@@ -25,54 +25,54 @@
 
   let history = $state.raw<HistoryPage | null>(null)
   let historyLoading = $state(false)
-  let request = 0
-  let previousStorage = ''
+  let refreshedHistory: string | undefined
+  let previousStorage: number | undefined
   let editing = $state(false)
   let processes = $state('')
   let include = $state('')
   let exclude = $state('')
 
-  // A new timeline invalidates offsets. Availability can also change while save bytes arrive.
+  const historyWorldId = $derived(world.id)
+  const historyBytes = $derived(world.storage?.historyBytes)
+  const historyRefreshKey = $derived(
+    `${world.id}:${world.historyRevision}:${world.status}:${historyBytes ?? ''}`,
+  )
+
+  // Each app snapshot replaces the world object. Refresh only when history or availability can change.
   $effect(() => {
-    const worldId = world.id
-    void [world.historyRevision, world.status]
-    const storage = `${worldId}:${world.storage?.historyBytes ?? ''}`
-    void loadFirstPage(worldId, storage === previousStorage)
-    previousStorage = storage
+    const worldId = historyWorldId
+    const storage = historyBytes
+    const key = historyRefreshKey
+    if (historyLoading || key === refreshedHistory) return
+    let active = true
+    void act(() => call<HistoryPage>('history', worldId)).then((page) => {
+      if (!active || historyLoading) return
+      refreshedHistory = key
+      if (!page || (history && page.revision < history.revision)) return
+      const previous = history
+      if (previous?.revision === page.revision && storage === previousStorage) {
+        history = {
+          ...page,
+          graph: {
+            ...page.graph,
+            nodes: [...page.graph.nodes, ...previous.graph.nodes.slice(page.graph.nodes.length)],
+          },
+          links: previous.links,
+          versionStorage: { ...previous.versionStorage, ...page.versionStorage },
+        }
+      } else history = page
+      previousStorage = storage
+    })
     return () => {
-      request++
+      active = false
     }
   })
 
-  async function loadFirstPage(worldId: string, keepExpanded = false): Promise<void> {
-    const active = ++request
-    historyLoading = true
-    const page = await act(() => call<HistoryPage>('history', worldId))
-    if (active !== request) return
-    historyLoading = false
-    if (!page) return
-    const previous = history
-    if (keepExpanded && previous?.revision === page.revision) {
-      history = {
-        ...page,
-        graph: {
-          ...page.graph,
-          nodes: [...page.graph.nodes, ...previous.graph.nodes.slice(page.graph.nodes.length)],
-        },
-        links: previous.links,
-        versionStorage: { ...previous.versionStorage, ...page.versionStorage },
-      }
-    } else history = page
-  }
-
-  async function showOlder(): Promise<void> {
+  async function changeHistoryPage(offset: number): Promise<void> {
     const previous = history
     if (!previous || historyLoading) return
-    const active = ++request
-    const offset = previous.graph.nodes.length
     historyLoading = true
-    const page = await act(() => call<HistoryPage>('history', world.id, offset, previous.revision))
-    if (active !== request) return
+    const page = await act(() => call<HistoryPage>('history', historyWorldId, offset, previous.revision))
     historyLoading = false
     if (!page) return
     if (page.offset === 0) {
@@ -280,12 +280,12 @@
       <p class="muted small">Versions can share files. Total disk usage counts each stored file once.</p>
       <div class="row wrap more">
         {#if shown > 10}
-          <button class="ghost" disabled={historyLoading} onclick={() => loadFirstPage(world.id)}>
+          <button class="ghost" disabled={historyLoading} onclick={() => changeHistoryPage(0)}>
             Show fewer
           </button>
         {/if}
         {#if older > 0}
-          <button class="ghost" disabled={historyLoading} onclick={showOlder}>
+          <button class="ghost" disabled={historyLoading} onclick={() => changeHistoryPage(shown)}>
             Show {Math.min(older, 20)} more ({older} older)
           </button>
         {/if}
