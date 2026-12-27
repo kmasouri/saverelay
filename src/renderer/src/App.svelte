@@ -8,6 +8,7 @@
   import WorldDetail from './views/WorldDetail.svelte'
   import AddWorld from './views/AddWorld.svelte'
   import Friends from './views/Friends.svelte'
+  import Storage from './views/Storage.svelte'
   import Settings from './views/Settings.svelte'
 
   type Route =
@@ -15,6 +16,7 @@
     | { kind: 'world'; id: string }
     | { kind: 'add'; folderId?: string }
     | { kind: 'friends' }
+    | { kind: 'storage' }
     | { kind: 'settings' }
 
   let ui = $state<AppState | null>(null)
@@ -138,6 +140,14 @@
                   {ui.friendRequests.length + ui.pendingDevices.length}
                 </span>{/if}
             </button>
+            <button
+              class={['nav', { active: route.kind === 'storage' }]}
+              aria-current={route.kind === 'storage' ? 'page' : undefined}
+              onclick={() => go({ kind: 'storage' })}
+            >
+              <Icon name="storage" />
+              Storage
+            </button>
           </nav>
 
           <div class="foot">
@@ -222,6 +232,8 @@
                 <AddWorld {ui} {act} {go} folderId={route.folderId} />
               {:else if route.kind === 'friends'}
                 <Friends {ui} {act} />
+              {:else if route.kind === 'storage'}
+                <Storage {ui} />
               {:else if route.kind === 'settings'}
                 <Settings {ui} {act} />
               {/if}
