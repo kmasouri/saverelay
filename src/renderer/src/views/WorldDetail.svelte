@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    bytes,
     call,
     DEFAULT_KEEP_VERSIONS,
     downloadLine,
@@ -8,6 +7,7 @@
     MAX_KEEP_VERSIONS,
     POLICY_LABEL,
     splitList,
+    storageLine,
     waitingForLatestLine,
     when,
     type AppState,
@@ -259,10 +259,7 @@
     <span class="faint small">Newest at the top</span>
   </div>
   {#if world.storage}
-    <p class="small muted">
-      {bytes(world.storage.historyBytes + world.storage.backupBytes)} used by SaveRelay on this PC ·
-      {bytes(world.storage.historyBytes)} shared history · {bytes(world.storage.backupBytes)} local backups
-    </p>
+    <p class="small muted">{storageLine(world.storage)}</p>
   {/if}
   {#if !history}
     <p class="muted small">Loading…</p>
