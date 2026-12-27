@@ -3,7 +3,7 @@
   let { size = 26, spin = false }: { size?: number; spin?: boolean } = $props()
 </script>
 
-<svg class:spin width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+<svg class={{ spin }} width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
   <rect width="100" height="100" rx="22" fill="var(--panel-2)" />
   <path
     d="M27.4 58.2 A24 24 0 0 1 62 29.2"

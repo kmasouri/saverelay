@@ -143,9 +143,10 @@
       <div class="row wrap">
         <span class="muted small">Share with</span>
         {#each ui.peers as p (p.deviceId)}
-          <label class="check"
-            ><input type="checkbox" bind:group={sharedWith} value={p.deviceId} /> {p.name}</label
-          >
+          <label class="check">
+            <input type="checkbox" bind:group={sharedWith} value={p.deviceId} />
+            {p.name}
+          </label>
         {/each}
       </div>
     {:else}
@@ -159,19 +160,19 @@
     <button class="ghost adv" onclick={() => (advanced = !advanced)}>{advanced ? '▾' : '▸'} Advanced</button>
     {#if advanced}
       <div class="cols">
-        <label class="field"
-          ><span>Game program(s)</span>
+        <label class="field">
+          <span>Game program(s)</span>
           <div class="row">
             <input bind:value={processes} placeholder="Game.exe" /><button onclick={pickExe}>…</button>
           </div>
         </label>
-        <label class="field"
-          ><span>Include files</span><input bind:value={include} placeholder="**/*" /></label
-        >
+        <label class="field">
+          <span>Include files</span><input bind:value={include} placeholder="**/*" />
+        </label>
         <label class="field"><span>Exclude files</span><input bind:value={exclude} /></label>
         {#if joining}
-          <label class="field"
-            ><span>Existing saves in this folder</span>
+          <label class="field">
+            <span>Existing saves in this folder</span>
             <select bind:value={mode}>
               <option value="receive">Back up and replace with the shared save</option>
               <option value="contribute">Share them too, as a competing version</option>
@@ -182,12 +183,12 @@
     {/if}
 
     <div class="row">
-      <button class="primary" disabled={!name.trim() || busy} onclick={submit}
-        >{joining ? 'Join' : 'Share'}</button
-      >
-      <button class="ghost" onclick={() => (onclose ? onclose() : (path = ''))}
-        >{onclose ? 'Cancel' : 'Back'}</button
-      >
+      <button class="primary" disabled={!name.trim() || busy} onclick={submit}>
+        {joining ? 'Join' : 'Share'}
+      </button>
+      <button class="ghost" onclick={() => (onclose ? onclose() : (path = ''))}>
+        {onclose ? 'Cancel' : 'Back'}
+      </button>
     </div>
   </section>
 {/if}

@@ -121,8 +121,7 @@
         <aside>
           <nav>
             <button
-              class="nav"
-              class:active={['overview', 'world', 'add'].includes(route.kind)}
+              class={['nav', { active: ['overview', 'world', 'add'].includes(route.kind) }]}
               onclick={() => go({ kind: 'overview' })}
             >
               <Icon name="games" />
@@ -130,39 +129,37 @@
               {#if ui.invitations.length}<span class="count">{ui.invitations.length}</span>{/if}
             </button>
             <button
-              class="nav"
-              class:active={route.kind === 'friends'}
+              class={['nav', { active: route.kind === 'friends' }]}
               onclick={() => go({ kind: 'friends' })}
             >
               <Icon name="group" />
               Friends
-              {#if ui.friendRequests.length + ui.pendingDevices.length}<span class="count"
-                  >{ui.friendRequests.length + ui.pendingDevices.length}</span
-                >{/if}
+              {#if ui.friendRequests.length + ui.pendingDevices.length}<span class="count">
+                  {ui.friendRequests.length + ui.pendingDevices.length}
+                </span>{/if}
             </button>
           </nav>
 
           <div class="foot">
             {#if ui.update.status === 'ready'}
-              <button class="primary" onclick={() => act(() => call('installUpdate'))}
-                >Restart to update</button
-              >
+              <button class="primary" onclick={() => act(() => call('installUpdate'))}>
+                Restart to update
+              </button>
             {/if}
             <div class="row spread">
               <div class="stack tight">
                 <div class="row small">
-                  <span class="dot" class:on={ui.transport.ok}></span>
-                  <span class="muted"
-                    >{ui.transport.ok
+                  <span class={['dot', { on: ui.transport.ok }]}></span>
+                  <span class="muted">
+                    {ui.transport.ok
                       ? `${ui.peers.filter((p) => p.connected).length}/${ui.peers.length} friends online`
-                      : 'Sync offline'}</span
-                  >
+                      : 'Sync offline'}
+                  </span>
                 </div>
                 <div class="faint small">v{ui.app.version}</div>
               </div>
               <button
-                class="nav settings-button"
-                class:active={route.kind === 'settings'}
+                class={['nav settings-button', { active: route.kind === 'settings' }]}
                 aria-current={route.kind === 'settings' ? 'page' : undefined}
                 aria-label={ui.update.status === 'ready' ? 'Settings, update ready' : 'Settings'}
                 title="Settings"
@@ -198,10 +195,10 @@
           {#if ui.clockWarning}
             <div class="card alert banner">
               <strong>Your PC's clock is {ui.clockWarning}.</strong>
-              <span class="muted"
-                >SaveRelay corrects for it, but fix it in Windows: Settings › Time &amp; language › Date &amp;
-                time › Sync now.</span
-              >
+              <span class="muted">
+                SaveRelay corrects for it, but fix it in Windows: Settings › Time &amp; language › Date &amp;
+                time › Sync now.
+              </span>
             </div>
           {/if}
           {#if !ui.transport.ok}

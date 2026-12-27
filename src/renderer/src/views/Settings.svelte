@@ -50,8 +50,10 @@
     {:else}
       <button
         disabled={u.status === 'disabled' || u.status === 'checking' || u.status === 'downloading'}
-        onclick={() => act(() => call('checkForUpdates'))}>Check now</button
+        onclick={() => act(() => call('checkForUpdates'))}
       >
+        Check now
+      </button>
     {/if}
   </div>
   <label class="check">
